@@ -1,4 +1,6 @@
 mod app;
+#[cfg(feature = "layout-check")]
+mod layout;
 mod render;
 mod storage;
 mod ui;
@@ -18,6 +20,8 @@ fn conf() -> Conf {
 #[macroquad::main(conf)]
 async fn main() {
     let mut app = app::App::new();
+    #[cfg(feature = "layout-check")]
+    app.layout_tour().await;
     loop {
         app.frame();
         next_frame().await;

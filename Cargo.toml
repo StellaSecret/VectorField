@@ -27,5 +27,9 @@ path = "src/bin/catalog.rs"
 # default-features = false drops audio: no ALSA, and the web build needs only miniquad's gl.js.
 macroquad = { version = "0.4", default-features = false }
 
+[features]
+# The screen layout check (scripts/check_layout.sh). Never enabled in a released build.
+layout-check = []
+
 [profile.dev]
 opt-level = 2
