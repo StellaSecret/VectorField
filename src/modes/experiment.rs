@@ -18,6 +18,8 @@ pub struct Run {
 #[derive(Clone, Debug)]
 pub enum Conclusion {
     Choice(usize),
+    /// One choice per forecast intensity (Forecast levels): an exit's position in `Level::exits`, or `exits.len()` for "leaves between exits".
+    Choices(Vec<usize>),
     Estimates(Vec<f64>),
 }
 
@@ -32,11 +34,17 @@ pub struct ExperimentGame {
     pub runs: Vec<Run>,
     pub solved: bool,
     pub feedback: String,
+    /// Forecast levels: which set of forecast intensities is in play (a new set after a reset).
+    pub attempt: usize,
 }
 
 fn parts(l: &Level) -> (V2, (f64, f64), &Challenge) {
     match &l.rules {
-        Rules::Experiment { start, range, challenge } => (*start, *range, challenge),
+        Rules::Experiment {
+            start,
+            range,
+            challenge,
+        } => (*start, *range, challenge),
         _ => panic!("not an Experiment level"),
     }
 }
@@ -49,10 +57,12 @@ pub fn probe(level: &Level, intensity: f64) -> Trajectory {
 
 pub fn sweep(level: &Level, n: usize) -> Vec<(f64, Trajectory)> {
     let (_, (a, b), _) = parts(level);
-    (0..n).map(|i| {
-        let x = a + (b - a) * i as f64 / (n - 1) as f64;
-        (x, probe(level, x))
-    }).collect()
+    (0..n)
+        .map(|i| {
+            let x = a + (b - a) * i as f64 / (n - 1) as f64;
+            (x, probe(level, x))
+        })
+        .collect()
 }
 
 /// Unwrapped angle (radians, + = counter-clockwise) a path sweeps around `c`.
@@ -94,12 +104,30 @@ pub enum Truth {
     ReturnChoice(usize),
     /// Exit region index at the target intensity (None = leaves between exits).
     ExitAt(Option<usize>),
+    /// Forecast levels: the exit (or none) at each forecast intensity of the first set.
+    Forecast(Vec<Option<usize>>),
     Estimates(Vec<f64>),
+}
+
+/// The exit (or none: it leaves between exits) of the true simulation at each of `targets`; `None` if any run ends in some
+/// other way (a timeout), which a forecast level never asks about.
+pub fn forecast_truth(level: &Level, targets: &[f64]) -> Option<Vec<Option<usize>>> {
+    targets
+        .iter()
+        .map(|&t| match probe(level, t).outcome {
+            Outcome::Reached(e) => Some(Some(e)),
+            Outcome::Boundary => Some(None),
+            _ => None,
+        })
+        .collect()
 }
 
 pub fn truth(level: &Level) -> Option<Truth> {
     let (_, (lo, hi), ch) = parts(level);
     match ch {
+        Challenge::Forecast { pool, .. } => {
+            Some(Truth::Forecast(forecast_truth(level, pool.first()?)?))
+        }
         Challenge::ExitShift { center } => {
             // Net winding angle of the whole path around the centre, as a function of intensity.
             let s = sweep(level, 61);
@@ -151,8 +179,16 @@ pub fn truth(level: &Level) -> Option<Truth> {
             let is = |t: &Trajectory| t.outcome == Outcome::Reached(*exit);
             let first = s.iter().position(|(_, t)| is(t))?;
             let last = s.iter().rposition(|(_, t)| is(t))?;
-            let a = if first == 0 { lo } else { bisect(level, s[first].0, s[first - 1].0, &is) };
-            let b = if last + 1 >= s.len() { hi } else { bisect(level, s[last].0, s[last + 1].0, &is) };
+            let a = if first == 0 {
+                lo
+            } else {
+                bisect(level, s[first].0, s[first - 1].0, &is)
+            };
+            let b = if last + 1 >= s.len() {
+                hi
+            } else {
+                bisect(level, s[last].0, s[last + 1].0, &is)
+            };
             Some(Truth::Estimates(vec![a, b]))
         }
     }
@@ -161,7 +197,13 @@ pub fn truth(level: &Level) -> Option<Truth> {
 impl ExperimentGame {
     pub fn new(level: Level) -> Self {
         let _ = parts(&level);
-        ExperimentGame { level, runs: vec![], solved: false, feedback: String::new() }
+        ExperimentGame {
+            level,
+            runs: vec![],
+            solved: false,
+            feedback: String::new(),
+            attempt: 0,
+        }
     }
     pub fn range(&self) -> (f64, f64) {
         parts(&self.level).1
@@ -172,10 +214,22 @@ impl ExperimentGame {
     /// Labels of the choices for choice-type challenges (empty for estimate challenges).
     pub fn choices(&self) -> Vec<String> {
         match self.challenge() {
-            Challenge::ExitShift { .. } => vec!["Clockwise".into(), "Counter-clockwise".into(), "Neither / inconsistent".into()],
-            Challenge::Return => vec!["Yes: it returns to an exit it left".into(), "No: every exit is visited once".into()],
-            Challenge::Extrapolate { .. } => {
-                let mut v: Vec<String> = self.level.exits().iter().map(|i| format!("Exit {}", self.level.regions[*i].label)).collect();
+            Challenge::ExitShift { .. } => vec![
+                "Clockwise".into(),
+                "Counter-clockwise".into(),
+                "Neither / inconsistent".into(),
+            ],
+            Challenge::Return => vec![
+                "Yes: it returns to an exit it left".into(),
+                "No: every exit is visited once".into(),
+            ],
+            Challenge::Extrapolate { .. } | Challenge::Forecast { .. } => {
+                let mut v: Vec<String> = self
+                    .level
+                    .exits()
+                    .iter()
+                    .map(|i| format!("Exit {}", self.level.regions[*i].label))
+                    .collect();
                 v.push("Leaves between exits".into());
                 v
             }
@@ -189,9 +243,32 @@ impl ExperimentGame {
             _ => 0,
         }
     }
+    /// Forecast levels: the intensities to forecast in this attempt (empty for the other challenges).
+    pub fn targets(&self) -> Vec<f64> {
+        match self.challenge() {
+            Challenge::Forecast { pool, .. } if !pool.is_empty() => {
+                pool[self.attempt % pool.len()].clone()
+            }
+            _ => vec![],
+        }
+    }
+    /// Forecast levels: the number of test runs allowed.
+    pub fn budget(&self) -> Option<usize> {
+        match self.challenge() {
+            Challenge::Forecast { budget, .. } => Some(*budget),
+            _ => None,
+        }
+    }
     pub fn question(&self) -> String {
         let l = &self.level;
         match self.challenge() {
+            Challenge::Forecast { budget, .. } => {
+                let t: Vec<String> = self.targets().iter().map(|x| format!("{x:.1}")).collect();
+                format!(
+                    "{budget} test runs. The rig refuses {} (red). Test elsewhere, then forecast the exit at each.",
+                    t.join(", ")
+                )
+            }
             Challenge::ExitShift { .. } => "As intensity increases, which way does the probe's path turn around the centre?".into(),
             Challenge::Return => "Raise intensity from low to high. Does the probe ever return to an exit it already left?".into(),
             Challenge::Extrapolate { limit, target } => format!("The rig stops at {:.1}. What happens at intensity {:.1}?", limit, target),
@@ -207,19 +284,37 @@ impl ExperimentGame {
         }
     }
     pub fn is_locked(&self, i: f64) -> bool {
+        if let Challenge::Forecast { guard, .. } = self.challenge() {
+            return self.targets().iter().any(|t| (t - i).abs() < *guard);
+        }
         i > self.rig_limit() + 1e-9
     }
     pub fn run(&mut self, intensity: f64) -> Result<usize, String> {
         let (a, b) = self.range();
         let i = intensity.clamp(a, b);
+        if self.budget().is_some_and(|n| self.runs.len() >= n) {
+            return Err("No test runs left. Forecast now, or press New forecast.".into());
+        }
+        if matches!(self.challenge(), Challenge::Forecast { .. }) && self.is_locked(i) {
+            return Err("That is one of the intensities to forecast: test elsewhere.".into());
+        }
         if self.is_locked(i) {
             return Err("Beyond the test rig. Infer it from what you can run.".into());
         }
         let traj = probe(&self.level, i);
-        self.runs.push(Run { intensity: i, traj, visible: true });
+        self.runs.push(Run {
+            intensity: i,
+            traj,
+            visible: true,
+        });
         Ok(self.runs.len() - 1)
     }
     pub fn reset(&mut self) {
+        // a Forecast level gives a new set of forecast intensities after a reset, so that the runs of one set cannot be
+        // reused to try the other answers
+        if matches!(self.challenge(), Challenge::Forecast { .. }) {
+            self.attempt += 1;
+        }
         self.runs.clear();
         self.feedback.clear();
     }
@@ -237,10 +332,19 @@ impl ExperimentGame {
     /// Evidence checklist: what the player must have observed before concluding.
     pub fn evidence(&self) -> Vec<(String, bool)> {
         let (a, b) = self.range();
-        let span = self.runs.iter().map(|r| r.intensity).fold(f64::NEG_INFINITY, f64::max)
-            - self.runs.iter().map(|r| r.intensity).fold(f64::INFINITY, f64::min);
+        let span = self
+            .runs
+            .iter()
+            .map(|r| r.intensity)
+            .fold(f64::NEG_INFINITY, f64::max)
+            - self
+                .runs
+                .iter()
+                .map(|r| r.intensity)
+                .fold(f64::INFINITY, f64::min);
         let have_span = |frac: f64| self.runs.len() >= 2 && span >= frac * (b - a);
         match self.challenge() {
+            Challenge::Forecast { .. } => vec![("2+ test runs".into(), self.runs.len() >= 2)],
             Challenge::ExitShift { .. } => vec![
                 ("3+ runs".into(), self.runs.len() >= 3),
                 ("runs span 40% of the range".into(), have_span(0.4)),
@@ -251,16 +355,42 @@ impl ExperimentGame {
             ],
             Challenge::Extrapolate { limit, .. } => vec![
                 ("5+ runs".into(), self.runs.len() >= 5),
-                ("runs span 60% of the testable range".into(), self.runs.len() >= 2 && span >= 0.6 * limit),
-                ("a run in the top third of the rig".into(), self.runs.iter().any(|r| r.intensity >= limit * 0.66)),
+                (
+                    "runs span 60% of the testable range".into(),
+                    self.runs.len() >= 2 && span >= 0.6 * limit,
+                ),
+                (
+                    "a run in the top third of the rig".into(),
+                    self.runs.iter().any(|r| r.intensity >= limit * 0.66),
+                ),
             ],
             Challenge::Threshold { from, to, .. } => vec![
-                (format!("seen exit {}", self.level.regions[*from].label), self.runs.iter().any(|r| self.exit_label(&r.traj) == Some(*from))),
-                (format!("seen exit {}", self.level.regions[*to].label), self.runs.iter().any(|r| self.exit_label(&r.traj) == Some(*to))),
+                (
+                    format!("seen exit {}", self.level.regions[*from].label),
+                    self.runs
+                        .iter()
+                        .any(|r| self.exit_label(&r.traj) == Some(*from)),
+                ),
+                (
+                    format!("seen exit {}", self.level.regions[*to].label),
+                    self.runs
+                        .iter()
+                        .any(|r| self.exit_label(&r.traj) == Some(*to)),
+                ),
             ],
             Challenge::Interval { exit, .. } => vec![
-                (format!("seen exit {}", self.level.regions[*exit].label), self.runs.iter().any(|r| self.exit_label(&r.traj) == Some(*exit))),
-                ("seen a different result".into(), self.runs.iter().any(|r| self.exit_label(&r.traj) != Some(*exit))),
+                (
+                    format!("seen exit {}", self.level.regions[*exit].label),
+                    self.runs
+                        .iter()
+                        .any(|r| self.exit_label(&r.traj) == Some(*exit)),
+                ),
+                (
+                    "seen a different result".into(),
+                    self.runs
+                        .iter()
+                        .any(|r| self.exit_label(&r.traj) != Some(*exit)),
+                ),
                 ("3+ runs".into(), self.runs.len() >= 3),
             ],
         }
@@ -270,19 +400,47 @@ impl ExperimentGame {
     }
     pub fn conclude(&mut self, c: Conclusion) -> Verdict {
         if !self.can_conclude() {
-            return Verdict { correct: false, message: "Gather more evidence first.".into() };
+            return Verdict {
+                correct: false,
+                message: "Gather more evidence first.".into(),
+            };
         }
         let tr = truth(&self.level);
         let tol = match self.challenge() {
             Challenge::Threshold { tol, .. } | Challenge::Interval { tol, .. } => *tol,
             _ => 0.0,
         };
+        if let (Challenge::Forecast { .. }, Conclusion::Choices(c)) = (self.challenge(), &c) {
+            let exits = self.level.exits();
+            let ok = forecast_truth(&self.level, &self.targets()).is_some_and(|t| {
+                t.len() == c.len()
+                    && t.iter().zip(c).all(|(e, c)| match e {
+                        Some(e) => exits.get(*c) == Some(e),
+                        None => *c == exits.len(),
+                    })
+            });
+            self.solved |= ok;
+            let message = if ok {
+                "Confirmed. Every forecast matches the simulation.".to_string()
+            } else {
+                "At least one forecast is wrong. Press New forecast for a new set of intensities, and choose your tests with more care.".to_string()
+            };
+            self.feedback = message.clone();
+            return Verdict {
+                correct: ok,
+                message,
+            };
+        }
         let ok = match (&tr, &c) {
             (Some(Truth::Choice(t)), Conclusion::Choice(c)) => t == c,
             (Some(Truth::ReturnChoice(t)), Conclusion::Choice(c)) => t == c,
             (Some(Truth::ExitAt(e)), Conclusion::Choice(c)) => {
                 let exits = self.level.exits();
-                if *c == exits.len() { e.is_none() } else { e.is_some() && exits.get(*c) == e.as_ref() }
+                if *c == exits.len() {
+                    e.is_none()
+                } else {
+                    e.is_some() && exits.get(*c) == e.as_ref()
+                }
             }
             (Some(Truth::Estimates(t)), Conclusion::Estimates(e)) => {
                 let mut e = e.clone();
@@ -301,6 +459,9 @@ impl ExperimentGame {
             }
         };
         self.feedback = message.clone();
-        Verdict { correct: ok, message }
+        Verdict {
+            correct: ok,
+            message,
+        }
     }
 }

@@ -15,7 +15,17 @@ pub enum Chapter {
     Combo,
 }
 impl Chapter {
-    pub const ALL: [Chapter; 9] = [Chapter::Position, Chapter::Predict, Chapter::Tempo, Chapter::Experiment, Chapter::Steer, Chapter::Survey, Chapter::Shape, Chapter::Synchronize, Chapter::Combo];
+    pub const ALL: [Chapter; 9] = [
+        Chapter::Position,
+        Chapter::Predict,
+        Chapter::Tempo,
+        Chapter::Experiment,
+        Chapter::Steer,
+        Chapter::Survey,
+        Chapter::Shape,
+        Chapter::Synchronize,
+        Chapter::Combo,
+    ];
     pub fn name(self) -> &'static str {
         match self {
             Chapter::Position => "Position",
@@ -62,7 +72,16 @@ impl GustDirs {
     /// Unit vector of direction `i` (exact for the cardinal directions).
     pub fn unit(self, i: usize) -> V2 {
         const S: f64 = std::f64::consts::FRAC_1_SQRT_2;
-        const T: [V2; 8] = [v2(1.0, 0.0), v2(S, S), v2(0.0, 1.0), v2(-S, S), v2(-1.0, 0.0), v2(-S, -S), v2(0.0, -1.0), v2(S, -S)];
+        const T: [V2; 8] = [
+            v2(1.0, 0.0),
+            v2(S, S),
+            v2(0.0, 1.0),
+            v2(-S, S),
+            v2(-1.0, 0.0),
+            v2(-S, -S),
+            v2(0.0, -1.0),
+            v2(S, -S),
+        ];
         match self {
             GustDirs::Eight => T[i % 8],
             GustDirs::Four => T[(i % 4) * 2],
@@ -121,7 +140,10 @@ impl Zone {
         let mut out = vec![];
         for i in 0..n {
             for j in 0..n {
-                let p = v2(b.min.x + b.width() * i as f64 / (n - 1) as f64, b.min.y + b.height() * j as f64 / (n - 1) as f64);
+                let p = v2(
+                    b.min.x + b.width() * i as f64 / (n - 1) as f64,
+                    b.min.y + b.height() * j as f64 / (n - 1) as f64,
+                );
                 if self.contains(p) {
                     out.push(p);
                 }
@@ -158,6 +180,14 @@ pub enum Challenge {
     Threshold { from: usize, to: usize, tol: f64 },
     /// Find the interval of intensity for which the probe leaves through `exit`.
     Interval { exit: usize, tol: f64 },
+    /// Combination levels only (Experiment + Predict). The rig runs at most `budget` tests, then the player forecasts the exit
+    /// at each of several intensities that cannot be tested (a run within `guard` of one of them is refused). `pool[a]` holds the
+    /// forecast intensities of attempt `a` (wrapping), so a wrong answer cannot be improved by trying the other exits.
+    Forecast {
+        budget: usize,
+        guard: f64,
+        pool: Vec<Vec<f64>>,
+    },
 }
 
 /// What completes a Survey level.
@@ -186,19 +216,151 @@ pub struct SyncCond {
 impl SyncCond {
     /// The common case: both probes at one region.
     pub const fn meet(a: usize, b: usize, region: usize, lo: f64, hi: f64) -> SyncCond {
-        SyncCond { a, ra: region, b, rb: region, lo, hi }
+        SyncCond {
+            a,
+            ra: region,
+            b,
+            rb: region,
+            lo,
+            hi,
+        }
     }
+}
+
+/// Sources the player places before a Steer run (combination levels only), as in a Shape level.
+#[derive(Clone, Debug)]
+pub struct SteerSources {
+    pub zones: Vec<Zone>,
+    pub kinds: Vec<SourceKind>,
+    pub max: usize,
+    pub k: f64,
+    pub sigma: f64,
+}
+
+/// Test-then-report rules of a Tempo level (Experiment + Tempo). The field is not shown. Each attempt shifts the clock
+/// of the hidden field by one of `shifts` (never the same twice in a row), so the interval of launch phases that reach
+/// the goal moves from attempt to attempt. The player may make `tests` test launches (each shows only whether the probe
+/// reached the goal and where it flew), then reports the interval; the report is right if both of its edges are within
+/// `tol` seconds of the true edges. `streak` right reports in a row complete the level.
+#[derive(Clone, Debug)]
+pub struct TempoProbe {
+    pub tests: usize,
+    pub tol: f64,
+    pub shifts: Vec<f64>,
+    pub streak: usize,
+}
+
+/// A drone in a Steer level (Steer + Synchronize): it starts at `start`, flies the unsteered field by itself, and is released at one of `delays` (the first is the default). The steered probe succeeds only
+/// if it reaches the goal within `band` seconds of the drone's arrival.
+#[derive(Clone, Debug)]
+pub struct Companion {
+    pub start: V2,
+    pub delays: Vec<f64>,
+    pub band: f64,
+}
+
+/// The categorical act that ends an attempt of a scout-then-act level. Every act is a choice among a few wide,
+/// labelled options (docs/07-combinations.md: a continuous act, a placement or a start height, needs a precision a
+/// person cannot read off scout trails, so those designs failed).
+#[derive(Clone, Debug)]
+pub enum ScoutAct {
+    /// Call which of `ScoutRules::exits` the main probe leaves through (Survey + Predict).
+    Exit,
+    /// Choose which of `starts` the main probe is released from; right if it then reaches region `goal` (Survey + Position).
+    Release { starts: Vec<V2>, goal: usize },
+    /// Choose one of `sites` (a kind of source at a place) to add to the field before the probe flies from
+    /// `ScoutRules::start`; right if it then reaches region `goal` (Survey + Shape).
+    Cancel {
+        sites: Vec<(SourceKind, V2)>,
+        goal: usize,
+    },
+    /// Choose one of `plans` (per beat: a gust direction index, or `None` to wait) to steer the probe from
+    /// `ScoutRules::start`; right if it then reaches region `goal` (Survey + Steer).
+    Plan {
+        plans: Vec<Vec<Option<usize>>>,
+        goal: usize,
+        dirs: GustDirs,
+        strength: f64,
+        beat_time: f64,
+    },
+    /// Choose the launch phase (the field clock at release, as in Tempo) of the main probe from `phases` (phase 0
+    /// is the default, listed first); right if it reaches region `goal` (Survey + Tempo).
+    Phase { phases: Vec<f64>, goal: usize },
+    /// Choose the dial setting (the intensity of the tunable layers, as in Experiment) from `levels` (the default
+    /// first); right if the probe reaches region `goal` (Survey + Experiment). Hidden sources ignore the dial.
+    Dial { levels: Vec<f64>, goal: usize },
+    /// Several of the acts above, chosen one after another and judged together by one flight (three mechanics in
+    /// one level). The options are every combination; the first act is the most significant. In a sequence a
+    /// `Cancel` and a `Plan` gain a last option "none" (no source added, no gust). Allowed: `Release`, `Cancel`,
+    /// `Plan`, `Phase`, `Dial`; a `Plan` cannot be combined with `Phase` (the steer engine has no clock).
+    Seq(Vec<ScoutAct>),
+}
+
+/// Combination levels that scout first and then act. A hidden source (one of `pool`, a different one each attempt)
+/// is added to the visible field every flight sees. The player launches a few scouts, reads the push they feel, then
+/// calls which exit the main probe will leave through. `streak` correct calls in a row complete the level.
+#[derive(Clone, Debug)]
+pub struct ScoutRules {
+    /// What the player commits to after scouting.
+    pub act: ScoutAct,
+    /// Where the main probe starts.
+    pub start: V2,
+    /// The exits, as indices into `Level::regions` (in the order the call buttons are labelled).
+    pub exits: Vec<usize>,
+    /// How many scouts an attempt may launch, where they may start, and how many seconds each flies.
+    pub scouts: usize,
+    pub zone: Rect,
+    pub scout_time: f64,
+    /// The hidden sources: attempt `i` uses `pool[i % pool.len()]`. All share one strength and width.
+    pub pool: Vec<(SourceKind, V2)>,
+    pub k: f64,
+    pub sigma: f64,
+    /// Correct calls in a row needed to complete the level.
+    pub streak: usize,
 }
 
 #[derive(Clone, Debug)]
 pub enum Rules {
     /// Choose release position(s). Optional phase / shared-intensity controls are for combination levels.
-    Position { slots: Vec<Slot>, period: Option<f64>, intensity: Option<(f64, f64)> },
+    Position {
+        slots: Vec<Slot>,
+        period: Option<f64>,
+        intensity: Option<(f64, f64)>,
+    },
     /// Commit to a forecast of the exit; `rounds` rounds, `pass` correct needed.
-    Predict { zone: Zone, rounds: usize, pass: usize, reveal: Reveal },
+    Predict {
+        zone: Zone,
+        rounds: usize,
+        pass: usize,
+        reveal: Reveal,
+    },
     /// Turn-based control: after every beat the player picks a gust (or waits). The field, start and
     /// target are fixed and fully visible; a gust adds `gust_strength` to the velocity for one beat.
-    Steer { start: V2, beats: usize, gust_budget: usize, gust_strength: f64, dirs: GustDirs, beat_time: f64, goal: usize },
+    ///
+    /// `period`: combination levels only. The field is periodic and the player also chooses the field clock at
+    /// which the run starts (a launch phase in `0..period`), before the first beat.
+    /// `start_zone`: combination levels only. The player also chooses the start point inside this zone (`start` is
+    /// where the run begins until they do), before the first beat.
+    /// `sources`: combination levels only. The player also places sources before the first beat; they are steady
+    /// terms added to the field, and the gusts are played in the field they make.
+    Steer {
+        start: V2,
+        beats: usize,
+        gust_budget: usize,
+        gust_strength: f64,
+        dirs: GustDirs,
+        beat_time: f64,
+        goal: usize,
+        period: Option<f64>,
+        start_zone: Option<Rect>,
+        sources: Option<SteerSources>,
+        /// Combination levels only: the player also chooses the dial setting (the intensity of the tunable layers, as
+        /// in Experiment) from these, before the first beat. The first is the default.
+        dial: Option<Vec<f64>>,
+        /// Combination levels only: a drone that flies the unsteered field by itself, released at a delay the player
+        /// chooses before the first beat; the steered probe must reach the goal within the drone's band of its arrival.
+        companion: Option<Companion>,
+    },
     /// Hidden-source survey. `Level::field` is the *charted* background. A hidden local repeller
     /// (`Term::Gauss`, known strength `k` and width `sigma`) adds to it at one position, drawn from
     /// `pool` (a different one each attempt). One scout is flown for free from `free`; the player
@@ -219,7 +381,21 @@ pub enum Rules {
     /// within the tolerance of a different source, in either assignment.
     ///
     /// `goal`: what completes the level (see `SurveyGoal`).
-    Survey { zone: Zone, free: V2, scouts: usize, k: f64, sigma: f64, tol: f64, rays: bool, band: bool, preview: bool, pool: Vec<V2>, kinds: Vec<SourceKind>, partners: Vec<Option<V2>>, goal: SurveyGoal },
+    Survey {
+        zone: Zone,
+        free: V2,
+        scouts: usize,
+        k: f64,
+        sigma: f64,
+        tol: f64,
+        rays: bool,
+        band: bool,
+        preview: bool,
+        pool: Vec<V2>,
+        kinds: Vec<SourceKind>,
+        partners: Vec<Option<V2>>,
+        goal: SurveyGoal,
+    },
     /// Shape the field. The background (`Level::field`), the probe's start, the obstacles and the target
     /// (`Level::regions`) are fixed and fully visible. The player places up to `sources` local sources of the
     /// permitted `kinds` (all with strength `k` and width `sigma`: the same Gaussian profile a Survey source has,
@@ -227,17 +403,64 @@ pub enum Rules {
     /// reach region `goal`. A source cannot be placed on a target or an obstacle, nor within `MIN_SEPARATION` of
     /// another source. Sources can be moved and removed freely between launches, and launching is free and
     /// repeatable: the only way to see a path is to fly it (there is no preview).
-    Shape { start: V2, goal: usize, zones: Vec<Zone>, kinds: Vec<SourceKind>, sources: usize, k: f64, sigma: f64 },
+    ///
+    /// `period` and `intensity`: combination levels only. `period` adds a launch-phase control (the field clock at
+    /// release, as in Tempo); `intensity` adds a dial over the tunable layers of the background (as in a Position
+    /// level with a shared dial). Sources never depend on either: they are steady and ignore the dial.
+    Shape {
+        start: V2,
+        goal: usize,
+        zones: Vec<Zone>,
+        kinds: Vec<SourceKind>,
+        sources: usize,
+        k: f64,
+        sigma: f64,
+        period: Option<f64>,
+        intensity: Option<(f64, f64)>,
+    },
     /// Coordinate several probes. Every probe has a fixed start and flies the same fixed field (`Level::field`,
     /// periodic in most levels, `period`); the player chooses only *when each one is released*, a delay between 0 and
     /// `max_delay` (the field clock at release, as in Tempo). Every probe must reach its goal region (`goals[i]`, passing
     /// every gate), and every condition in `conds` must hold. The relationship between the probes, not any one probe,
     /// decides success.
-    Synchronize { starts: Vec<V2>, goals: Vec<usize>, period: f64, max_delay: f64, conds: Vec<SyncCond> },
+    ///
+    /// `start_slots`: combination levels only. `(probe, slots)`: the player also chooses which of the numbered `slots`
+    /// probe `probe` starts from (slot 0 is its default, equal to `starts[probe]`). A choice among a few labelled
+    /// places, not a free point: see docs/07-combinations.md for why a start line failed.
+    Synchronize {
+        starts: Vec<V2>,
+        goals: Vec<usize>,
+        period: f64,
+        max_delay: f64,
+        conds: Vec<SyncCond>,
+        sources: Option<SteerSources>,
+        start_slots: Option<(usize, Vec<V2>)>,
+        /// Combination levels only: the player also chooses the dial setting (the intensity of the tunable layers, as
+        /// in Experiment) from these, before the delays. The first is the default.
+        dial: Option<Vec<f64>>,
+    },
+    /// Scout, then call (combination levels): see `ScoutRules`.
+    Scout(ScoutRules),
     /// Choose the launch phase of a periodic field.
-    Tempo { start: V2, period: f64, goal: usize },
+    ///
+    /// `dial`: combination levels only. The player also chooses the dial setting (the intensity of the tunable layers,
+    /// as in Experiment) from these before launching; the first is the default.
+    ///
+    /// `probe`: combination levels only (Experiment + Tempo). The field is hidden; the player spends a limited number of
+    /// test launches to find out when a launch reaches the goal, then reports the interval of phases that do.
+    Tempo {
+        start: V2,
+        period: f64,
+        goal: usize,
+        dial: Option<Vec<f64>>,
+        probe: Option<TempoProbe>,
+    },
     /// Probe the intensity knob, then report the rule you found.
-    Experiment { start: V2, range: (f64, f64), challenge: Challenge },
+    Experiment {
+        start: V2,
+        range: (f64, f64),
+        challenge: Challenge,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -264,10 +487,20 @@ impl Level {
         crate::sim::simulate(field, start, t0, &self.regions, &self.sim_config())
     }
     pub fn gates(&self) -> Vec<usize> {
-        self.regions.iter().enumerate().filter(|(_, r)| r.kind == RegionKind::Gate).map(|(i, _)| i).collect()
+        self.regions
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.kind == RegionKind::Gate)
+            .map(|(i, _)| i)
+            .collect()
     }
     pub fn exits(&self) -> Vec<usize> {
-        self.regions.iter().enumerate().filter(|(_, r)| r.kind == RegionKind::Exit).map(|(i, _)| i).collect()
+        self.regions
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.kind == RegionKind::Exit)
+            .map(|(i, _)| i)
+            .collect()
     }
     /// Success = reached `goal` after passing every gate.
     pub fn reached_goal(&self, t: &Trajectory, goal: usize) -> bool {
