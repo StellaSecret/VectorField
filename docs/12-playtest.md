@@ -48,6 +48,8 @@ Run the game with `cargo run --release` and open the Combinations chapter. Level
 | `cmb-19` Scout, Then Time It | Survey + Tempo | Scouts fly from phase 0; choose the launch phase that lets the pulse and the source carry the probe to the target. |
 | `cmb-27` Edge of the Window | Experiment + Tempo | Scan the cycle a few seconds apart until a launch reaches the target, then test between a hit and a miss to find each edge, then report both edges. |
 | `cmb-26` Test, Then Forecast | Experiment + Predict | Test four intensities spread over the range, watch where each run leaves the field (it turns steadily as the intensity grows, and a run that leaves between exits still shows how far), then forecast the exit at the three intensities the rig refuses. A wrong answer gives a new set. Testing right next to the refused bands and copying the exit should fail, and one test in each part of the range, placed without care, should succeed; the second play (tests at 1.62, 3.28, 5.16) failed the old sets, so check this one. |
+| `cmb-34` Stir to See | Experiment + Survey | Find out whether the player notices that scouts at the default setting feel nothing, which setting reaches which ring, and that the start matters. Record how many scouts they use per attempt, whether they guess before scouting, and whether the rings read as "the hidden repeller may be here". |
+| `cmb-33` Same Push, Elsewhere | Predict + Shape | Test both kinds, notice that moving a source left or right changes nothing, then reason about the three heights you cannot test. Record which heights were tested, whether the red bands read as "refused here and mirrored", and whether a set was passed by guessing. |
 | `cmb-29` Scout, Then Time It II | Survey + Tempo | As `cmb-19`, but the sources are of both kinds and the launch phases are half a second apart: read the kind from the arrows, then aim at the middle of a stretch of good phases. |
 | `cmb-20` Cancel and Launch | Survey + Shape + Position | Scout and cancel as in `cmb-15`, then choose a release slot that the visible swirl carries to the target. |
 | `cmb-21` Cancel and Steer | Survey + Shape + Steer | Scout and cancel, then choose the gust plan that corrects the visible flight. |
@@ -97,6 +99,15 @@ Scout levels. The hidden source changes every attempt and is never the one just 
 | `cmb-29` | repeller at (-2.00, 1.00) | launch at 0.5 to 2.0 s |
 | | repeller at (2.00, -2.00) | launch at 9.5 to 11.5 s |
 | | attractor at (-3.00, 0.00) | launch at 5.5 to 7.0 s |
+| `cmb-34` | repeller at (-2.50, 1.25) | exit E; felt at setting 4 from the front of the strip |
+| | repeller at (1.50, 2.00) | exit D; felt at setting 3 |
+| | repeller at (3.00, 0.25) | exit B; felt at setting 2 |
+| `cmb-33` | set 1 (in the order dealt) | gates E, F, A |
+|  | set 2 (in the order dealt) | gates A, C, F |
+|  | set 3 (in the order dealt) | gates B, F, G |
+|  | set 4 (in the order dealt) | gates F, C, G |
+|  | set 5 (in the order dealt) | gates G, E, B |
+|  | set 6 (in the order dealt) | gates F, A, G |
 | `cmb-20` | attractor at (-2.29, 1.20) | 1-4, 1-5, 1-6 or 3-3 |
 | | repeller at (-0.88, 0.28) | 6-4, 6-5 or 6-6 |
 | | attractor at (1.96, 1.40) | 4-4, 4-5 or 4-6 |

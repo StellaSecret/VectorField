@@ -16,8 +16,8 @@
 //! - *informed against blind*: a player who scans the control with free empty launches and takes the setting that
 //!   gets closest to the target finds a win more often than a random setting does;
 //! - *robustness*: the ablations still hold when the target and obstacle are moved by 0.3 either way.
-use crate::field::V2;
-use crate::level::{Level, Rules};
+use crate::field::{v2, SourceKind, V2};
+use crate::level::{Level, Rules, Zone};
 use crate::modes::shape::{ShapeSpec, Source};
 use crate::modes::steer::{Action, SteerSpec};
 use crate::modes::synchronize::{entry_time, SyncSpec};
@@ -145,9 +145,11 @@ pub fn axis_of(level: &Level) -> Option<Axis> {
             (None, Some((a, b))) => Some(Axis::Dial(*a, *b)),
             _ => None,
         },
+        // a launch phase with a source to place as well (`cmb-31`) has no single axis: see `is_three_way_steer`
         Rules::Steer {
             period: Some(p),
             start_zone: None,
+            sources: None,
             ..
         } => Some(Axis::Phase(*p)),
         Rules::Steer {
@@ -826,11 +828,48 @@ pub fn robustness(level: &Level, step: f64) -> Vec<((f64, f64), bool)> {
         .collect()
 }
 
+/// A Steer level in which the player chooses the launch phase *and* places a source before spending the gust (`cmb-31`).
+/// The one-control report (`steer_report`) scans one setting at a time and would scan the phases with no source placed,
+/// so these levels are measured by `three_way` instead.
+pub fn is_three_way_steer(level: &Level) -> bool {
+    matches!(
+        &level.rules,
+        Rules::Steer {
+            period: Some(_),
+            sources: Some(_),
+            start_zone: None,
+            dial: None,
+            companion: None,
+            ..
+        }
+    )
+}
+
+/// Launch phases of the coarse scan used by `solvable` for a three-decision Steer level (every 0.5 s of a 12 s period).
+const THREE_WAY_SOLVABLE_PHASES: usize = 24;
+
 pub fn solvable(level: &Level) -> bool {
+    if is_three_way_steer(level) {
+        return three_way(level, THREE_WAY_SOLVABLE_PHASES, 1.0, false).wins > 0;
+    }
     report_for(level, SITE_STEP).settings_with_wins > 0
 }
 
 pub fn summarize(level: &Level) -> String {
+    if is_three_way_steer(level) {
+        let r = three_way(level, THREE_WAY_SOLVABLE_PHASES, 1.0, false);
+        return format!(
+            "{} winning plans over {} launch phases; all three decisions needed: {}; phase window {}, blind phases {:.2}, blind sources {:.2}, pair fill {:.2}, peak {} plans",
+            r.wins,
+            THREE_WAY_SOLVABLE_PHASES,
+            r.all_needed(),
+            r.phase_window(),
+            r.blind_phase_fraction(),
+            r.blind_source_fraction(),
+            r.pair_fill(),
+            r.peak_plans
+        );
+    }
     let r = report_for(level, SITE_STEP);
     format!(
         "{} settings admit a win out of {}; empty-plan wins {}, wins at default {}, wins within the dead band {}; win fraction {:.2}%, coupling {:.2}; informed setting {:.2} admits a win: {}",
@@ -1316,6 +1355,365 @@ pub fn extra_measures(level: &Level, r: &ComboReport, with_moved: bool) -> Extra
     m
 }
 
+// ------------------------------------------------------------------ Shape + Predict (`ShapeForecast`, cmb-33)
+/// Measures of a Shape forecast level. A "share" is of the level's sets, each needing every forecast right. The readers
+/// see only what a player sees: where each test source was and the height at which its probe left.
+/// - `blind`: a random gate at each forecast.
+/// - `side`: no tests; Shape's `reader_sites`, with the top and bottom gate as the target, says which side the source
+///   sends the probe, and the player picks one of the gates on that side.
+/// - `nearest`: sensible tests (three repeller, two attractor, one per equal part of the useful heights), each forecast
+///   copied from the test of its kind nearest in height, mirrored if on the other side. Worst set.
+/// - `rule_mean` / `rule_worst`: the same tests; a straight line through repeller shift against height, and "an
+///   attractor leaves the probe at its own height" once a test has shown it.
+/// - `beside`: sets passed by testing just outside each refused band and copying (favourable: no budget).
+/// - `bunched`: three repeller tests inside one 0.4 stretch of height, plus one attractor test: share that passes,
+///   averaged over all such stretches and sets.
+/// - `decisive`: forecasts that some simple strategy gets wrong while getting the others right, the fewest over the sets.
+/// - `moved_ok`: of the gates moved by 0.3 in four directions, how many keep `rule_worst`, `nearest` and `beside` in bounds.
+#[derive(Clone, Debug, Default)]
+pub struct ShapeForecastReport {
+    pub sets: usize,
+    pub blind: f64,
+    pub side: f64,
+    pub nearest: f64,
+    pub rule_mean: f64,
+    pub rule_worst: f64,
+    pub beside: f64,
+    pub bunched: f64,
+    pub decisive: usize,
+    pub moved_ok: usize,
+}
+
+pub const SF_RULE_MIN: f64 = 0.8;
+pub const SF_NEAREST_MAX: f64 = 0.2;
+pub const SF_BUNCHED_MAX: f64 = 0.25;
+const SF_TRIALS: usize = 100;
+
+impl ShapeForecastReport {
+    pub fn failures(&self) -> Vec<&'static str> {
+        let mut f = vec![];
+        if self.rule_worst < SF_RULE_MIN {
+            f.push("the rule reader is below 80% on some set");
+        }
+        if self.nearest > SF_NEAREST_MAX {
+            f.push("copying the nearest test passes some set");
+        }
+        if self.beside > 0.0 {
+            f.push("testing beside the refused band passes some set");
+        }
+        if self.side < 2.0 * self.blind {
+            f.push("the Shape reader is under twice blind");
+        }
+        if self.bunched > SF_BUNCHED_MAX {
+            f.push("bunched tests pass too often");
+        }
+        if self.decisive < 2 {
+            f.push("fewer than two forecasts ever decide alone");
+        }
+        if self.moved_ok < 4 {
+            f.push("does not survive moved gates");
+        }
+        f
+    }
+}
+
+/// A test as the player sees it: kind, source height, height at which the probe left.
+type SfTest = (SourceKind, f64, f64);
+
+struct Sf<'a> {
+    spec: &'a ShapeSpec,
+    exits: Vec<(f64, f64)>,
+}
+
+impl Sf<'_> {
+    fn gate(&self, h: f64) -> Option<usize> {
+        self.exits.iter().position(|&(y, r)| (h - y).abs() <= r)
+    }
+    fn test(&self, kind: SourceKind, x: f64, y: f64) -> SfTest {
+        let t = self.spec.fly(&[Source {
+            kind,
+            pos: v2(x, y),
+        }]);
+        (kind, y, t.end().y)
+    }
+    fn nearest(&self, tests: &[SfTest], t: Source) -> Option<usize> {
+        tests
+            .iter()
+            .filter(|s| s.0 == t.kind)
+            .min_by(|a, b| {
+                let d = |s: &SfTest| (s.1.abs() - t.pos.y.abs()).abs();
+                d(a).total_cmp(&d(b))
+            })
+            .and_then(|s| self.gate(s.2 * s.1.signum() * t.pos.y.signum()))
+    }
+    fn rule(&self, tests: &[SfTest], t: Source) -> Option<usize> {
+        if t.kind == SourceKind::Attractor {
+            let seen = tests
+                .iter()
+                .any(|s| s.0 == t.kind && (s.2 - s.1).abs() < 0.15);
+            return seen.then(|| self.gate(t.pos.y)).flatten();
+        }
+        // repeller: the shift away from the source, against its height
+        let pts: Vec<(f64, f64)> = tests
+            .iter()
+            .filter(|s| s.0 == t.kind)
+            .map(|s| (s.1.abs(), -s.1.signum() * s.2))
+            .collect();
+        if pts.len() < 2 {
+            return None;
+        }
+        let m = pts.len() as f64;
+        let mx = pts.iter().map(|p| p.0).sum::<f64>() / m;
+        let my = pts.iter().map(|p| p.1).sum::<f64>() / m;
+        let sxx: f64 = pts.iter().map(|p| (p.0 - mx).powi(2)).sum();
+        let b = pts.iter().map(|p| (p.0 - mx) * (p.1 - my)).sum::<f64>() / sxx.max(1e-9);
+        let shift = (my + b * (t.pos.y.abs() - mx)).max(0.0);
+        self.gate(-t.pos.y.signum() * shift)
+    }
+}
+
+/// `(rule share, nearest share, beside passes, bunched share, every forecast decides alone)` for one set.
+fn sf_set(
+    sf: &Sf,
+    targets: &[Source],
+    truth: &[usize],
+    guard: f64,
+) -> (f64, f64, bool, f64, usize) {
+    let refused = |k: SourceKind, d: f64| {
+        targets
+            .iter()
+            .any(|t| t.kind == k && (d - t.pos.y.abs()).abs() < guard - 1e-9)
+    };
+    let mut seed = 11u64;
+    let mut rnd = move || {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (seed >> 33) as f64 / (1u64 << 31) as f64
+    };
+    // which forecasts a strategy got right
+    let marks = |f: &dyn Fn(Source) -> Option<usize>| -> Vec<bool> {
+        targets
+            .iter()
+            .zip(truth)
+            .map(|(&t, &g)| f(t) == Some(g))
+            .collect()
+    };
+    let mut alone = vec![false; targets.len()];
+    let mut note = |m: &[bool]| {
+        if m.iter().filter(|r| !**r).count() == 1 {
+            alone[m.iter().position(|r| !*r).unwrap()] = true;
+        }
+    };
+    let (mut rule, mut near) = (0, 0);
+    for _ in 0..SF_TRIALS {
+        let mut tests = vec![];
+        for (kind, lo, hi, parts) in [
+            (SourceKind::Repeller, 0.2, 2.2, 3),
+            (SourceKind::Attractor, 0.2, 1.8, 2),
+        ] {
+            let w = (hi - lo) / parts as f64;
+            for part in 0..parts {
+                for _ in 0..30 {
+                    let d = ((lo + w * (part as f64 + rnd())) * 100.0_f64).round() / 100.0;
+                    if !refused(kind, d) {
+                        let side = if rnd() < 0.5 { -1.0 } else { 1.0 };
+                        tests.push(sf.test(kind, -3.0 + 5.0 * rnd(), side * d));
+                        break;
+                    }
+                }
+            }
+        }
+        let r = marks(&|t| sf.rule(&tests, t));
+        let n = marks(&|t| sf.nearest(&tests, t));
+        note(&n);
+        rule += r.iter().all(|x| *x) as usize;
+        near += n.iter().all(|x| *x) as usize;
+    }
+    let mut beside = false;
+    for side in [-1.0, 1.0] {
+        let m = marks(&|t| {
+            let d = (t.pos.y.abs() + side * guard).max(0.05);
+            let s = sf.test(t.kind, 0.0, d * t.pos.y.signum());
+            sf.gate(s.2)
+        });
+        note(&m);
+        beside |= m.iter().all(|x| *x);
+    }
+    let attractor: Vec<SfTest> = (4..=32)
+        .map(|i| i as f64 * 0.05)
+        .find(|&d| !refused(SourceKind::Attractor, d))
+        .map(|d| sf.test(SourceKind::Attractor, 0.0, d))
+        .into_iter()
+        .collect();
+    let (mut passed, mut stretches) = (0, 0);
+    for i in 2..=18 {
+        let lo = i as f64 * 0.1;
+        let free: Vec<f64> = (0..=40)
+            .map(|j| lo + j as f64 * 0.01)
+            .filter(|&d| !refused(SourceKind::Repeller, d))
+            .collect();
+        if free.len() < 11 {
+            continue;
+        }
+        let mut tests = attractor.clone();
+        for d in [free[0], free[free.len() / 2], free[free.len() - 1]] {
+            tests.push(sf.test(SourceKind::Repeller, 0.0, d));
+        }
+        let m = marks(&|t| sf.rule(&tests, t));
+        note(&m);
+        stretches += 1;
+        passed += m.iter().all(|x| *x) as usize;
+    }
+    (
+        rule as f64 / SF_TRIALS as f64,
+        near as f64 / SF_TRIALS as f64,
+        beside,
+        passed as f64 / stretches.max(1) as f64,
+        alone.iter().filter(|a| **a).count(),
+    )
+}
+
+/// The measures with the gates where `spec.level` puts them; the moved-gate check is left at 0.
+fn sf_measure(spec: &ShapeSpec) -> ShapeForecastReport {
+    let f = spec.forecast.as_ref().expect("a forecast level");
+    let exits = spec.level.exits();
+    let sf = Sf {
+        spec,
+        exits: exits
+            .iter()
+            .map(|&e| (spec.level.regions[e].center.y, spec.level.regions[e].radius))
+            .collect(),
+    };
+    let mut r = ShapeForecastReport {
+        sets: f.pool.len(),
+        rule_worst: 1.0,
+        decisive: usize::MAX,
+        ..Default::default()
+    };
+    let n = f.pool.len() as f64;
+    let path = spec.fly(&[]);
+    for set in &f.pool {
+        let targets: Vec<Source> = set
+            .iter()
+            .map(|&(kind, pos)| Source { kind, pos })
+            .collect();
+        let Some(truth) = targets
+            .iter()
+            .map(|&t| spec.exit_of(t))
+            .collect::<Option<Vec<_>>>()
+        else {
+            r.rule_worst = 0.0;
+            continue;
+        };
+        let mut side = 1.0;
+        for (&t, &g) in targets.iter().zip(&truth) {
+            let mut one = spec.clone();
+            one.zones = vec![Zone::Rect(Rect {
+                min: t.pos,
+                max: t.pos,
+            })];
+            // Seen from upstream every middle gate is "straight ahead" to the Shape reader, so it is asked about the two
+            // outermost gates only: which side does this source send the probe? Then one of the gates on that side.
+            let mut towards = |i: usize| {
+                one.goal = exits[i];
+                reader_sites(&one, &path, 0.05)
+                    .iter()
+                    .any(|c| c.0 == t.kind)
+            };
+            let (up, down) = (towards(0), towards(exits.len() - 1));
+            let (half, mid) = (exits.len() / 2, exits.len() / 2);
+            let meant = match (up, down) {
+                (true, false) => 0..half,
+                (false, true) => mid + 1..exits.len(),
+                _ => 0..exits.len(),
+            };
+            side *= if meant.contains(&g) {
+                1.0 / meant.len() as f64
+            } else {
+                0.0
+            };
+        }
+        let (rule, near, beside, bunched, alone) = sf_set(&sf, &targets, &truth, f.guard);
+        r.blind += (1.0 / exits.len() as f64).powi(targets.len() as i32) / n;
+        r.side += side / n;
+        r.rule_mean += rule / n;
+        r.rule_worst = r.rule_worst.min(rule);
+        r.nearest = r.nearest.max(near);
+        r.beside += beside as usize as f64 / n;
+        r.bunched += bunched / n;
+        r.decisive = r.decisive.min(alone);
+    }
+    r
+}
+
+pub fn shape_forecast_report(level: &Level) -> ShapeForecastReport {
+    let spec = ShapeSpec::from_level(level);
+    let mut r = sf_measure(&spec);
+    r.moved_ok = [(0.3, 0.0), (-0.3, 0.0), (0.0, 0.3), (0.0, -0.3)]
+        .iter()
+        .filter(|&&(dx, dy)| {
+            let moved =
+                ShapeSpec::from_level(&shifted_kind(level, dx, dy, crate::sim::RegionKind::Exit));
+            let m = sf_measure(&moved);
+            m.rule_worst >= SF_RULE_MIN && m.nearest <= SF_NEAREST_MAX && m.beside == 0.0
+        })
+        .count();
+    r
+}
+
+pub fn shape_forecast_solvable(level: &Level) -> bool {
+    let spec = ShapeSpec::from_level(level);
+    spec.forecast.as_ref().is_some_and(|f| {
+        !f.pool.is_empty()
+            && f.pool.iter().all(|s| {
+                s.iter()
+                    .all(|&(kind, pos)| spec.exit_of(Source { kind, pos }).is_some())
+            })
+    })
+}
+
+pub fn shape_forecast_summary(level: &Level) -> String {
+    let r = shape_forecast_report(level);
+    format!(
+        "sets={} blind={:.2}% shape reader={:.1}% nearest(worst)={:.0}% rule mean/worst={:.0}%/{:.0}% moved ok={}/4",
+        r.sets,
+        100.0 * r.blind,
+        100.0 * r.side,
+        100.0 * r.nearest,
+        100.0 * r.rule_mean,
+        100.0 * r.rule_worst,
+        r.moved_ok
+    )
+}
+
+/// The Markdown section of the report for the Shape forecast levels.
+pub fn shape_forecast_section(levels: &[Level]) -> String {
+    if levels.is_empty() {
+        return String::new();
+    }
+    let mut s = String::from("\n### Forecast levels (Shape + Predict)\n\nEach figure is a share of the level's forecast sets with every forecast right (`validate_combo::shape_forecast_report`, which defines the readers). *Blind*: random gates. *Shape reader*: no tests, `reader_sites` for the side only. *Nearest* and *rule*: five tests spread over the useful heights. *Bunched*: repeller tests within 0.4 of height. *Decisive*: forecasts that some simple strategy fails alone. The sets were selected to pass these measures, so they are not evidence about players.\n\n| level | sets | blind | Shape reader | nearest (worst set) | rule (mean / worst set) | beside the refused | bunched | decisive (min) | moved gates |\n|---|---|---|---|---|---|---|---|---|---|\n");
+    for l in levels {
+        let r = shape_forecast_report(l);
+        s.push_str(&format!(
+            "| {} {} | {} | {:.2}% | {:.1}% | {:.0}% | {:.0}% / {:.0}% | {:.0}% | {:.0}% | {}/3 | {}/4 |\n",
+            l.id,
+            l.title,
+            r.sets,
+            100.0 * r.blind,
+            100.0 * r.side,
+            100.0 * r.nearest,
+            100.0 * r.rule_mean,
+            100.0 * r.rule_worst,
+            100.0 * r.beside,
+            100.0 * r.bunched,
+            r.decisive,
+            r.moved_ok
+        ));
+    }
+    s
+}
+
 // ------------------------------------------------------------------ Experiment + Predict (`Challenge::Forecast`)
 /// The measures for a forecast level (`cmb-26`). Every number is a share of the level's forecast sets (`pool`) that a
 /// model of a player passes, with every forecast of the set right:
@@ -1742,7 +2140,7 @@ pub fn three_way(
     };
     let mut win_phase = vec![false; phases];
     let mut win_source = vec![false; cands.len()];
-    for ph in 0..phases {
+    for (ph, won) in win_phase.iter_mut().enumerate().take(phases) {
         let spec_p = base.with_clock(period * ph as f64 / phases as f64);
         for (si, c) in cands.iter().enumerate() {
             let spec = match c {
@@ -1761,7 +2159,7 @@ pub fn three_way(
             if si == 0 {
                 r.without_source += e.successes;
             }
-            win_phase[ph] = true;
+            *won = true;
             win_source[si] = true;
             r.pairs.push((ph, si));
             r.peak_plans = r.peak_plans.max(e.successes);

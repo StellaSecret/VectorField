@@ -869,6 +869,10 @@ fn do_retry(g: &mut Game, st: &mut St) {
             }
         }
         Game::Experiment(e) => e.reset(),
+        Game::Shape(g) if g.spec.forecast.is_some() => {
+            g.new_forecast();
+            st.shape_sel = None;
+        }
         Game::Steer(g) => {
             let _ = g.retry();
             st.sel = None;
@@ -908,6 +912,8 @@ fn retry_enabled(g: &Game, st: &St) -> bool {
             !g.history.is_empty() && g.phase != Phase::Advancing && st.replay.is_none()
         }
         Game::Survey(g) => g.finished(),
+        // as below: moving on is offered only once a set has been answered, so R cannot throw tests away
+        Game::Shape(g) if g.spec.forecast.is_some() => g.answered && !g.won,
         Game::Sync(_) => st.sync_show && !st.sync_playing,
         Game::Scout(g) => g.phase == ScoutPhase::Called,
         // a test-then-report level only moves on after a report (a retry before it would give the tests back)
@@ -1038,6 +1044,7 @@ fn play_frame(s: &mut Session, inp: &Input, prefs: &mut Prefs) -> Nav {
         "Reset (R)"
     } else if matches!(s.game, Game::Scout(_))
         || matches!(&s.game, Game::Tempo(g) if g.probe.is_some())
+        || matches!(&s.game, Game::Shape(g) if g.spec.forecast.is_some())
     {
         "Next (R)"
     } else {
@@ -1141,6 +1148,9 @@ fn play_frame(s: &mut Session, inp: &Input, prefs: &mut Prefs) -> Nav {
                 g.best_streak,
                 g.calls.len()
             ),
+            Game::Shape(g) if g.spec.forecast.is_some() => {
+                format!("Every forecast right, from {} test runs.", g.attempts.len())
+            }
             Game::Shape(g) => format!(
                 "Launches used: {}   Sources in the winning field: {}",
                 g.attempts.len(),
@@ -2240,13 +2250,13 @@ fn exp_frame(g: &mut ExperimentGame, st: &mut St, inp: &Input, prefs: &Prefs, dt
         let bw = (PW - label_w - 3.0 * (n as f32 - 1.0)) / n as f32;
         for (t, tv) in targets.iter().enumerate() {
             text(&format!("{tv:.1}"), PX0, y + 19.0, 16.0, WHITE);
-            for k in 0..n {
+            for (k, exit_idx) in exits.iter().enumerate().take(n) {
                 let rect = Rect::new(PX0 + label_w + k as f32 * (bw + 3.0), y + 2.0, bw, 24.0);
                 let sel = st.exp_forecast[t] == Some(k);
                 let label = if k + 1 == n {
                     "none".to_string()
                 } else {
-                    lvl.regions[exits[k]].label.to_string()
+                    lvl.regions[*exit_idx].label.to_string()
                 };
                 if ui::button(
                     inp,
@@ -2451,6 +2461,50 @@ fn draw_run_path(
     }
 }
 
+/// Experiment + Survey: the dial for the next scout (buttons or Left/Right) and what each scout felt. Returns the next y.
+fn scout_dial_panel(g: &mut ScoutGame, inp: &Input, mut y: f32, scouting: bool) -> f32 {
+    let dials = g.spec.rules.dials.clone();
+    let can = scouting && g.scouts_left() > 0;
+    text("Dial for the next scout", PX0, y + 14.0, 18.0, WHITE);
+    y += 24.0;
+    let n = dials.len();
+    let bw = (PW - 4.0 * (n as f32 - 1.0)) / n as f32;
+    for (i, v) in dials.iter().enumerate() {
+        let rect = Rect::new(PX0 + i as f32 * (bw + 4.0), y, bw, 30.0);
+        let colour = if g.dial == i {
+            good_c()
+        } else {
+            rgb(120, 130, 160)
+        };
+        if ui::button(inp, rect, &format!("{v}"), can, colour) {
+            g.set_dial(i);
+        }
+    }
+    if can && is_key_pressed(KeyCode::Left) && g.dial > 0 {
+        g.set_dial(g.dial - 1);
+    }
+    if can && is_key_pressed(KeyCode::Right) {
+        g.set_dial(g.dial + 1);
+    }
+    y += 36.0;
+    for (i, s) in g.scouts.iter().enumerate() {
+        let felt = if s.pushes.is_empty() {
+            "felt nothing"
+        } else {
+            "felt a push"
+        };
+        text(
+            &format!("#{} dial {}: {felt}", i + 1, dials[s.dial]),
+            PX0,
+            y + 14.0,
+            15.0,
+            r::run_color(i),
+        );
+        y += 19.0;
+    }
+    y + 8.0
+}
+
 fn scout_frame(g: &mut ScoutGame, st: &mut St, inp: &Input, prefs: &Prefs, dt: f64) {
     let accent = chapter_color(Chapter::Combo);
     let lvl = g.level().clone();
@@ -2465,7 +2519,30 @@ fn scout_frame(g: &mut ScoutGame, st: &mut St, inp: &Input, prefs: &Prefs, dt: f
     let field_t = if timed { st.scout_clock } else { 0.0 };
     r::begin_area();
     // the visible background only: the hidden source is not drawn
-    r::draw_field(&lvl.field, field_t, prefs.grid, prefs.hc);
+    // with a dial, the arrows show the setting the next scout will fly in; after the call, the probe's own (0)
+    let dialled = !spec.rules.dials.is_empty();
+    let shown = if dialled && scouting && g.scouts_left() > 0 {
+        spec.scout_field(g.dial)
+    } else {
+        lvl.field.clone()
+    };
+    r::draw_field(&shown, field_t, prefs.grid, prefs.hc);
+    if dialled {
+        // the marked places; after the call, the one that held the source is filled
+        let held = g
+            .last_call()
+            .filter(|_| g.phase == ScoutPhase::Called)
+            .map(|c| c.entry);
+        for (i, &(_, p)) in spec.rules.pool.iter().enumerate() {
+            let c = r::w2s(p);
+            if held == Some(i) {
+                draw_circle(c.x, c.y, 13.0, alpha(r::c_hazard(), 0.7));
+            }
+            draw_circle_lines(c.x, c.y, 14.0, 2.5, rgb(240, 150, 90));
+            draw_line(c.x - 5.0, c.y, c.x + 5.0, c.y, 2.0, WHITE);
+            draw_line(c.x, c.y - 5.0, c.x, c.y + 5.0, 2.0, WHITE);
+        }
+    }
     // the strip scouts may start in
     {
         let (a, b) = (r::w2s(spec.rules.zone.min), r::w2s(spec.rules.zone.max));
@@ -2485,10 +2562,16 @@ fn scout_frame(g: &mut ScoutGame, st: &mut St, inp: &Input, prefs: &Prefs, dt: f
         text(&reg.label.to_string(), c.x + 20.0, c.y - 20.0, 26.0, WHITE);
     }
     // each scout's trail and the push it felt (a short arrow per sample, along the push)
-    for s in g.scouts.iter() {
-        r::draw_path(&s.trail, alpha(accent, 0.85), 2.5);
+    for (i, s) in g.scouts.iter().enumerate() {
+        let colour = if dialled { r::run_color(i) } else { accent };
+        r::draw_path(&s.trail, alpha(colour, 0.85), 2.5);
         let o = r::w2s(s.start);
-        draw_circle(o.x, o.y, 5.0, accent);
+        draw_circle(o.x, o.y, 5.0, colour);
+        if let Some(&end) = s.trail.last().filter(|_| dialled) {
+            let e = r::w2s(end);
+            draw_circle(e.x, e.y, 4.0, colour);
+            text(&format!("#{}", i + 1), e.x + 6.0, e.y + 5.0, 16.0, colour);
+        }
         for (p, f) in &s.pushes {
             let len = (0.25 + 0.25 * f.len()).min(0.9);
             let q = *p
@@ -2691,6 +2774,11 @@ fn scout_frame(g: &mut ScoutGame, st: &mut St, inp: &Input, prefs: &Prefs, dt: f
         ScoutAct::Dial { .. } => "The diamond is where the main probe starts. You choose the dial of the background; the hidden source ignores it. The flight is shown after you choose.",
         ScoutAct::Seq(_) => "Make a choice in every group, then commit them together. Numbered diamonds and circles on the field are the options; the flight is shown after you commit.",
     };
+    let cap = if dialled {
+        "Rings: where the hidden repeller may be. The arrows show the dial for the next scout; the probe (diamond) flies at 0."
+    } else {
+        cap
+    };
     if !timed {
         text(cap, r::AX, r::AY + r::AH + 46.0, 16.0, gray());
     }
@@ -2710,6 +2798,11 @@ fn scout_frame(g: &mut ScoutGame, st: &mut St, inp: &Input, prefs: &Prefs, dt: f
         ScoutAct::Phase { .. } => "Scout the hidden source, then choose the launch phase that brings the probe to the target.",
         ScoutAct::Dial { .. } => "Scout the hidden source, then choose the dial setting that brings the probe to the target.",
         ScoutAct::Seq(_) => "Scout the hidden source, then make a choice in every group below and commit: all of them together must bring the probe to the target.",
+    };
+    let instruction = if dialled {
+        "Set the dial, scout the marked places, then call the probe's exit (dial 0)."
+    } else {
+        instruction
     };
     y = wrap(instruction, PX0, y + 8.0, PW, 17.0, gray());
     y += 12.0;
@@ -2741,6 +2834,9 @@ fn scout_frame(g: &mut ScoutGame, st: &mut St, inp: &Input, prefs: &Prefs, dt: f
         }
     }
     y += 34.0;
+    if dialled {
+        y = scout_dial_panel(g, inp, y, scouting);
+    }
     let in_seq = matches!(spec.rules.act, ScoutAct::Seq(_));
     let keys = [
         KeyCode::Key1,
@@ -3502,7 +3598,7 @@ fn steer_frame(g: &mut SteerGame, st: &mut St, inp: &Input, prefs: &Prefs, dt: f
                 g.set_dial(i);
             }
         }
-        y += 22.0 + ((levels.len() + per_row - 1) / per_row) as f32 * 34.0;
+        y += 22.0 + levels.len().div_ceil(per_row) as f32 * 34.0;
         let note = if can_set_clock {
             format!(
                 "Dial setting {} of {} scales the tunable part of the field (watch the arrows). Locked once the first beat is played.",
@@ -4908,13 +5004,34 @@ fn shape_frame(g: &mut ShapeGame, st: &mut St, inp: &Input, prefs: &Prefs) {
         r::draw_region(reg, false);
     }
     r::draw_start(spec.start);
+    let forecast = spec.forecast.is_some();
+    st.msg_in_field = forecast;
+    if forecast {
+        draw_shape_forecast_marks(g, accent);
+    }
     let keep = if st.anim.is_some() {
         g.attempts.len().saturating_sub(1)
     } else {
         g.attempts.len()
     };
-    for a in g.attempts[..keep].iter().rev().take(3) {
-        r::draw_path(&a.traj.points, alpha(r::c_probe(), 0.22), 2.0);
+    let shown = if forecast { g.attempts.len() } else { 3 };
+    for (i, a) in g.attempts[..keep].iter().enumerate().rev().take(shown) {
+        if forecast {
+            r::draw_path(&a.traj.points, alpha(r::run_color(i), 0.75), 2.0);
+            for src in &a.sources {
+                let sp = r::w2s(src.pos);
+                shape_glyph(sp.x, sp.y, src.kind, r::run_color(i), 4.0, 9.0);
+                text(
+                    &format!("#{}", i + 1),
+                    sp.x + 11.0,
+                    sp.y + 5.0,
+                    15.0,
+                    r::run_color(i),
+                );
+            }
+        } else {
+            r::draw_path(&a.traj.points, alpha(r::c_probe(), 0.22), 2.0);
+        }
     }
     draw_anim(st);
     for (i, src) in g.sources.iter().enumerate() {
@@ -4989,6 +5106,12 @@ fn shape_frame(g: &mut ShapeGame, st: &mut St, inp: &Input, prefs: &Prefs) {
 
     // ---- panel
     let mut y = panel_header(&lvl);
+    if forecast {
+        if shape_forecast_panel(g, st, inp, y, flying) {
+            shape_launch(g, st);
+        }
+        return;
+    }
     y = wrap(
         "Place sources to bend the flow, then launch the probe.",
         PX0,
@@ -5201,23 +5324,210 @@ fn shape_frame(g: &mut ShapeGame, st: &mut St, inp: &Input, prefs: &Prefs) {
         gray(),
     );
     if (go || space()) && !flying {
-        let a = g.launch().clone();
-        st.anim = Some(Anim::new(vec![(a.traj.clone(), r::c_probe())]));
-        st.good = Some(a.success);
-        st.msg = if a.success {
-            "Success! The probe reached the target.".into()
-        } else if a.sources.is_empty() {
-            format!(
-                "With no sources the probe {}. Change the field and launch again.",
-                shape_result(a.traj.outcome)
-            )
-        } else {
-            format!(
-                "The probe {}. Change the field and launch again.",
-                shape_result(a.traj.outcome)
-            )
-        };
+        shape_launch(g, st);
     }
+}
+
+/// The one place the Shape screen flies a probe: the Launch button or Space.
+fn shape_launch(g: &mut ShapeGame, st: &mut St) {
+    if let Some(why) = g.refusal() {
+        st.msg = why;
+        st.good = Some(false);
+        return;
+    }
+    let a = g.launch().clone();
+    st.anim = Some(Anim::new(vec![(a.traj.clone(), r::c_probe())]));
+    if g.spec.forecast.is_some() {
+        st.good = None;
+        st.msg = format!(
+            "Test {}: the probe {}.",
+            g.attempts.len(),
+            shape_result(a.traj.outcome)
+        );
+        if let vfield::sim::Outcome::Reached(e) = a.traj.outcome {
+            st.msg = format!(
+                "Test {}: the probe left by gate {}.",
+                g.attempts.len(),
+                g.level().regions[e].label
+            );
+        }
+        return;
+    }
+    st.good = Some(a.success);
+    st.msg = if a.success {
+        "Success! The probe reached the target.".into()
+    } else if a.sources.is_empty() {
+        format!(
+            "With no sources the probe {}. Change the field and launch again.",
+            shape_result(a.traj.outcome)
+        )
+    } else {
+        format!(
+            "The probe {}. Change the field and launch again.",
+            shape_result(a.traj.outcome)
+        )
+    };
+}
+
+/// Shape + Predict: the refused bands for the selected kind (both sides of the stream) and the sources to forecast.
+fn draw_shape_forecast_marks(g: &ShapeGame, accent: Color) {
+    let Some(f) = g.spec.forecast.as_ref() else {
+        return;
+    };
+    let zone = g.spec.zones[0].bbox();
+    let h0 = g.spec.start.y;
+    for t in g.targets().iter().filter(|t| t.kind == g.kind()) {
+        for side in [-1.0, 1.0] {
+            let mid = h0 + side * (t.pos.y - h0).abs();
+            let top = r::w2s(vfield::v2(zone.min.x, mid + f.guard));
+            let bottom = r::w2s(vfield::v2(zone.max.x, mid - f.guard));
+            draw_rectangle(
+                top.x,
+                top.y,
+                bottom.x - top.x,
+                bottom.y - top.y,
+                alpha(r::c_hazard(), 0.13),
+            );
+        }
+    }
+    for (i, t) in g.targets().iter().enumerate() {
+        let s = r::w2s(t.pos);
+        draw_circle_lines(s.x, s.y, 15.0, 2.5, accent);
+        shape_glyph(s.x, s.y, t.kind, WHITE, 4.0, 9.0);
+        text(
+            &format!("{}: {}", i + 1, t.kind.short()),
+            s.x + 18.0,
+            s.y - 10.0,
+            16.0,
+            WHITE,
+        );
+    }
+}
+
+/// The side panel of a Shape forecast level. Returns true when the player asks for a test run.
+fn shape_forecast_panel(g: &mut ShapeGame, st: &mut St, inp: &Input, y: f32, flying: bool) -> bool {
+    let accent = chapter_color(Chapter::Shape);
+    let targets = g.targets();
+    if st.exp_forecast.len() != targets.len() || st.exp_forecast_attempt != g.set {
+        st.exp_forecast = vec![None; targets.len()];
+        st.exp_forecast_attempt = g.set;
+    }
+    let mut y = wrap(
+        "Test sources, then name the exit gate for each ringed source. Red: refused for this kind.",
+        PX0,
+        y + 6.0,
+        PW,
+        15.0,
+        gray(),
+    );
+    y += 6.0;
+    let half = (PW - 8.0) / 2.0;
+    for (i, k) in g.spec.kinds.clone().iter().enumerate() {
+        let rr = Rect::new(PX0 + i as f32 * (half + 8.0), y, half, 28.0);
+        let col = if g.sel == i { accent } else { rgb(90, 96, 118) };
+        if ui::button(inp, rr, k.short(), !flying, col) {
+            let _ = g.select(i);
+        }
+    }
+    y += 36.0;
+    let left = g.tests_left().unwrap_or(0);
+    let go = ui::button(
+        inp,
+        Rect::new(PX0, y, PW, 36.0),
+        &format!("Test (Space): {left} left"),
+        !flying && left > 0 && !g.answered,
+        accent,
+    );
+    y += 44.0;
+    for (i, a) in g.attempts.iter().enumerate() {
+        let gate = match a.traj.outcome {
+            vfield::sim::Outcome::Reached(e) => g.level().regions[e].label,
+            _ => '-',
+        };
+        if let Some(s) = a.sources.first() {
+            text(
+                &format!(
+                    "#{} {} height {:+.2}: {}",
+                    i + 1,
+                    s.kind.short(),
+                    s.pos.y - g.spec.start.y,
+                    gate
+                ),
+                PX0,
+                y + 14.0,
+                15.0,
+                r::run_color(i),
+            );
+        }
+        y += 19.0;
+    }
+    y = y.max(380.0);
+    text("Your forecast (gate)", PX0, y + 10.0, 15.0, gray());
+    y += 18.0;
+    let exits = g.level().exits();
+    let n = exits.len() as f32;
+    let label_w = 22.0;
+    let bw = (PW - label_w - 2.0 * (n - 1.0)) / n;
+    let can = g.can_forecast() && !flying;
+    for (t, target) in targets.iter().enumerate() {
+        text(&format!("{}", t + 1), PX0 + 4.0, y + 18.0, 17.0, WHITE);
+        for (k, &e) in exits.iter().enumerate() {
+            let rect = Rect::new(PX0 + label_w + k as f32 * (bw + 2.0), y + 1.0, bw, 24.0);
+            let sel = st.exp_forecast[t] == Some(k);
+            let label = g.level().regions[e].label.to_string();
+            let col = if sel { good_c() } else { rgb(120, 130, 160) };
+            if ui::button(inp, rect, &label, can, col) {
+                st.exp_forecast[t] = Some(k);
+            }
+        }
+        text(
+            &format!(
+                "{} at {:+.2}",
+                target.kind.short(),
+                target.pos.y - g.spec.start.y
+            ),
+            PX0 + label_w,
+            y + 40.0,
+            13.0,
+            gray(),
+        );
+        y += 46.0;
+    }
+    let ready = can && st.exp_forecast.iter().all(|c| c.is_some());
+    if ui::button(
+        inp,
+        Rect::new(PX0, y, half, 30.0),
+        "Submit",
+        ready,
+        good_c(),
+    ) {
+        let gates: Vec<usize> = st.exp_forecast.iter().flatten().copied().collect();
+        if let Some(ok) = g.forecast(&gates) {
+            st.good = Some(ok);
+            st.msg = if ok {
+                "Confirmed. Every forecast matches the simulation.".into()
+            } else {
+                "At least one forecast is wrong. Press New forecast for a new set.".into()
+            };
+        }
+    }
+    if ui::button(
+        inp,
+        Rect::new(PX0 + half + 8.0, y, half, 30.0),
+        "New forecast",
+        !flying,
+        rgb(120, 130, 160),
+    ) {
+        g.new_forecast();
+        st.shape_sel = None;
+        st.anim = None;
+        st.msg.clear();
+        st.good = None;
+    }
+    if !g.answered && g.attempts.len() < 2 {
+        text("Run at least 2 tests first.", PX0, y + 46.0, 13.0, gray());
+    }
+    go || (space() && !flying)
 }
 
 // ------------------------------------------------------------------ SYNCHRONIZE

@@ -19,6 +19,8 @@ pub struct Scout {
     pub start: V2,
     pub trail: Vec<V2>,
     pub pushes: Vec<(V2, V2)>,
+    /// Which of `ScoutRules::dials` it flew at (0 without a dial).
+    pub dial: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -305,7 +307,22 @@ impl ScoutSpec {
     }
     /// Fly a scout from `start` with `pool[entry]` hidden in the field, for `scout_time` seconds, and measure the push.
     pub fn scout(&self, entry: usize, start: V2) -> Scout {
-        let truth = self.truth_field(entry);
+        self.scout_at(entry, start, 0)
+    }
+    /// The visible field as a scout at dial setting `dial` flies it (the level's own field without a dial).
+    pub fn scout_field(&self, dial: usize) -> Field {
+        match self.rules.dials.get(dial) {
+            Some(&v) => self.level.field.with_intensity(v),
+            None => self.level.field.clone(),
+        }
+    }
+    /// As `scout`, with the dial at `rules.dials[dial]`.
+    pub fn scout_at(&self, entry: usize, start: V2, dial: usize) -> Scout {
+        let visible = self.scout_field(dial);
+        let (kind, pos) = self.hidden(entry);
+        let truth = visible
+            .clone()
+            .fixed(kind.term(pos, self.rules.k, self.rules.sigma));
         let t = self.level.run(&truth, start, 0.0);
         let n =
             ((self.rules.scout_time / t.dt).round() as usize).min(t.points.len().saturating_sub(1));
@@ -318,7 +335,7 @@ impl ScoutSpec {
         let mut i = h;
         while i + h < p.len() {
             let v = (p[i + h] - p[i - h]) * (1.0 / (2.0 * h as f64 * t.dt));
-            let push = v - self.level.field.eval(p[i], t.t0 + i as f64 * t.dt);
+            let push = v - visible.eval(p[i], t.t0 + i as f64 * t.dt);
             if push.len() >= PUSH_MIN {
                 pushes.push((p[i], push));
             }
@@ -328,6 +345,7 @@ impl ScoutSpec {
             start,
             trail: p.to_vec(),
             pushes,
+            dial,
         }
     }
 }
@@ -379,6 +397,8 @@ pub struct ScoutGame {
     pub last_path: Vec<V2>,
     /// The choice made so far in each component of the final choice (before it is committed).
     pub sel: Vec<Option<usize>>,
+    /// The dial setting the next scout will fly at (levels with `dials`).
+    pub dial: usize,
 }
 
 impl ScoutGame {
@@ -401,6 +421,7 @@ impl ScoutGame {
             won: false,
             last_path: vec![],
             sel: vec![],
+            dial: 0,
         };
         g.sel = vec![None; g.spec.components().len()];
         g.draw_entry();
@@ -449,9 +470,17 @@ impl ScoutGame {
         if self.scouts_left() == 0 {
             return Err(ScoutError::NoScoutsLeft);
         }
-        let s = self.spec.scout(self.entry(), p);
+        let s = self.spec.scout_at(self.entry(), p, self.dial);
         self.scouts.push(s);
         Ok(())
+    }
+    /// Choose the dial setting for the next scout. `false` if there is no such setting.
+    pub fn set_dial(&mut self, dial: usize) -> bool {
+        let ok = dial < self.spec.rules.dials.len();
+        if ok {
+            self.dial = dial;
+        }
+        ok
     }
     /// Commit the call: the main probe flies and the call is judged. Returns whether it was right.
     pub fn call(&mut self, exit: usize) -> Result<bool, ScoutError> {
@@ -492,6 +521,7 @@ impl ScoutGame {
         }
         self.phase = ScoutPhase::Scouting;
         self.scouts.clear();
+        self.dial = 0;
         self.last_path.clear();
         self.sel = vec![None; self.spec.components().len()];
         true

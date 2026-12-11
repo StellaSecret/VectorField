@@ -172,6 +172,9 @@ pub fn solvable(level: &Level) -> bool {
         }
         Rules::Survey { .. } => crate::validate_survey::solvable(level),
         Rules::Shape {
+            forecast: Some(_), ..
+        } => crate::validate_combo::shape_forecast_solvable(level),
+        Rules::Shape {
             period: None,
             intensity: None,
             ..
@@ -309,6 +312,9 @@ pub fn summarize(level: &Level) -> String {
             format!("{} runs, {} solutions, min gusts {:?}, no-gust wins {}, greedy bearing/lookahead win {}/{}", c.runs, c.successes, c.min_gusts, c.no_gust_success, c.greedy_bearing, c.greedy_lookahead)
         }
         Rules::Survey { .. } => crate::validate_survey::summarize(level),
+        Rules::Shape {
+            forecast: Some(_), ..
+        } => crate::validate_combo::shape_forecast_summary(level),
         Rules::Shape {
             period: None,
             intensity: None,

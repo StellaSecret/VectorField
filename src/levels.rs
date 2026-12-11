@@ -567,7 +567,7 @@ pub fn combo_levels() -> Vec<Level> {
         hints(combo_shape("cmb-7", "Source on the Tide", "Shape + Tempo: the flow pulses. Choose when to launch and where to put one source.",
             Field::new().fixed(uni(1.0, 0.0)).fixed(Term::Modulated { inner: Box::new(uni(0.0, 1.0)), offset: 0.0, amp: 0.6, omega: w, phase: w * 4.25 }),
             vec![Region::target(4.5, 2.7, 0.6), Region::hazard(-0.5, 0.0, 0.6)],
-            Rules::Shape { start: SHAPE_START, goal: 0, zones: vec![zr(-4.0, -3.0, 3.0, 3.0)], kinds: vec![SourceKind::Repeller, SourceKind::Attractor], sources: 1, k: SHAPE_K, sigma: SHAPE_SIGMA, period: Some(T12), intensity: None }),
+            Rules::Shape { start: SHAPE_START, goal: 0, zones: vec![zr(-4.0, -3.0, 3.0, 3.0)], kinds: vec![SourceKind::Repeller, SourceKind::Attractor], sources: 1, k: SHAPE_K, sigma: SHAPE_SIGMA, period: Some(T12), intensity: None, forecast: None }),
             &[
                 "Launch with nothing placed and scrub the timeline: the pulse lifts the probe at some times and not at others, but never onto the target.",
                 "A source does not pulse. It pushes the same way whenever the probe passes it, so the same source can help at one launch time and be useless at another.",
@@ -579,7 +579,7 @@ pub fn combo_levels() -> Vec<Level> {
         hints(combo_shape("cmb-8", "Compensate", "Shape + dial: set the strength of the current, then place one source to finish the approach.",
             Field::new().fixed(uni(1.0, 0.0)).tunable(vortex(-0.7, 2.5, -3.6, 0.8)),
             vec![Region::target(4.5, 0.9, 0.6), Region::hazard(-0.15, 0.45, 1.25)],
-            Rules::Shape { start: SHAPE_START, goal: 0, zones: vec![zr(0.0, -3.0, 3.5, 3.0)], kinds: vec![SourceKind::Repeller, SourceKind::Attractor], sources: 1, k: SHAPE_K, sigma: SHAPE_SIGMA, period: None, intensity: Some((0.0, 3.0)) }),
+            Rules::Shape { start: SHAPE_START, goal: 0, zones: vec![zr(0.0, -3.0, 3.5, 3.0)], kinds: vec![SourceKind::Repeller, SourceKind::Attractor], sources: 1, k: SHAPE_K, sigma: SHAPE_SIGMA, period: None, intensity: Some((0.0, 3.0)), forecast: None }),
             &[
                 "Launch with nothing placed at a few dial settings. The big obstacle sits on the stream: the current has to carry the probe round it.",
                 "A source only acts near where you put it, downstream of the obstacle. It cannot carry the probe round the obstacle; the dial has to.",
@@ -732,6 +732,7 @@ pub fn combo_levels() -> Vec<Level> {
                 pool: vec![(SourceKind::Attractor, v2(-1.4, 2.48)), (SourceKind::Attractor, v2(-2.28, -1.02)), (SourceKind::Attractor, v2(-0.57, -2.33))],
                 k: 2.01,
                 sigma: 0.8,
+                dials: vec![],
                 streak: 3,
             })),
             &[
@@ -762,6 +763,7 @@ pub fn combo_levels() -> Vec<Level> {
                 pool: vec![(SourceKind::Attractor, v2(-2.17, 1.26)), (SourceKind::Repeller, v2(0.59, 0.63)), (SourceKind::Attractor, v2(2.22, 0.56))],
                 k: 2.01,
                 sigma: 0.8,
+                dials: vec![],
                 streak: 3,
             })),
             &[
@@ -785,12 +787,37 @@ pub fn combo_levels() -> Vec<Level> {
                 pool: vec![(SourceKind::Repeller, v2(-0.38, -1.43)), (SourceKind::Attractor, v2(-2.06, 1.64)), (SourceKind::Attractor, v2(0.91, -0.68))],
                 k: 2.01,
                 sigma: 0.8,
+                dials: vec![],
                 streak: 3,
             })),
             &[
                 "The arrows show the background only. A hidden source is also bending every flight, yours included. Launch scouts from the strip on the left and read the small push arrows: they show what the hidden source did to each scout.",
                 "A push points along the line to the source: away from it for a repeller, toward it for an attractor. Two scouts that felt it are enough to see where those lines cross, and the direction tells you the kind.",
                 "Once you know where it is and which kind, picture the main probe (the diamond) flying through the same field, then call the exit. The hidden source is different every attempt, so a call that worked once will not work again: three right calls in a row.",
+            ]),
+        // cmb-34 Experiment + Survey. A hidden source sits at one of three marked places, none of them within reach of a
+        // scout flown straight from the low strip. The dial turns up a swirl that carries scouts to them; the main probe
+        // flies high, at dial 0. Found by examples/search_cmb34.rs (`validate_scout::dial_report`).
+        hints(combo_scout("cmb-34", "Stir to See", "Experiment + Survey: turn the dial to send scouts to the marked places, then call the probe's exit.",
+            Field::new().fixed(uni(1.0, 0.0)).tunable(vortex(-2.9, -2.5, 1.5, 1.2)).with_intensity(0.0),
+            (0..5).map(|i| Region::new(RegionKind::Target, 4.5, ((1.1 + 0.8 * (2 - i) as f64) * 10.0).round() / 10.0, 0.4, (b'A' + i as u8) as char)).collect(),
+            Rules::Scout(ScoutRules {
+                act: ScoutAct::Exit,
+                start: v2(-5.0, 1.1),
+                exits: vec![0, 1, 2, 3, 4],
+                scouts: 2,
+                zone: Rect::new(-5.6, -3.4, -4.4, -2.6),
+                scout_time: 5.7,
+                pool: vec![(SourceKind::Repeller, v2(-2.5, 1.25)), (SourceKind::Repeller, v2(1.5, 2.0)), (SourceKind::Repeller, v2(3.0, 0.25))],
+                k: 2.4,
+                sigma: 0.7,
+                streak: 3,
+                dials: vec![0.0, 1.0, 2.0, 3.0, 4.0],
+            })),
+            &[
+                "The three rings mark where the hidden repeller may be. A scout flown with the dial at 0 goes straight and passes none of them.",
+                "Turn the dial and watch the arrows: the swirl carries scouts up. Pick a start and a setting so that each scout passes close to a different ring.",
+                "Two scouts are enough: if neither felt anything near the first two rings, it is the third. Then picture the probe (the diamond) flying past that source, and call its exit.",
             ]),
         // cmb-17 Survey + Steer, scout then steer. The attempt ends with a *choice of gust plan* from four fixed
         // plans (a gust direction at chosen beats, at most two gusts, six beats), not a free sequence of gusts: a
@@ -821,6 +848,7 @@ pub fn combo_levels() -> Vec<Level> {
                 pool: vec![(SourceKind::Attractor, v2(0.48, -1.83)), (SourceKind::Attractor, v2(0.52, 1.24)), (SourceKind::Repeller, v2(1.71, -1.47))],
                 k: 3.0,
                 sigma: 0.8,
+                dials: vec![],
                 streak: 3,
             })),
             &[
@@ -846,6 +874,7 @@ pub fn combo_levels() -> Vec<Level> {
                 pool: vec![(SourceKind::Attractor, v2(1.1, -0.58)), (SourceKind::Repeller, v2(1.16, -1.87)), (SourceKind::Repeller, v2(-1.4, 0.55))],
                 k: 2.01,
                 sigma: 0.8,
+                dials: vec![],
                 streak: 3,
             })),
             &[
@@ -870,6 +899,7 @@ pub fn combo_levels() -> Vec<Level> {
                 pool: vec![(SourceKind::Attractor, v2(-1.84, 2.21)), (SourceKind::Attractor, v2(-1.81, 0.61)), (SourceKind::Attractor, v2(-2.68, -2.06))],
                 k: 2.01,
                 sigma: 0.8,
+                dials: vec![],
                 streak: 3,
             })),
             &[
@@ -895,6 +925,7 @@ pub fn combo_levels() -> Vec<Level> {
                 pool: vec![(SourceKind::Repeller, v2(-2.0, 1.0)), (SourceKind::Repeller, v2(2.0, -2.0)), (SourceKind::Attractor, v2(-3.0, 0.0))],
                 k: 3.0,
                 sigma: 0.8,
+                dials: vec![],
                 streak: 3,
             })),
             &[
@@ -935,6 +966,18 @@ pub fn combo_levels() -> Vec<Level> {
                 "Watch where each run leaves the field, not only which exit it reaches: as the intensity grows the leaving point turns steadily around the field, and a run that leaves between exits still shows how far it has turned.",
                 "Spread the tests over the whole range, so that the turning rate is measured over a long stretch. Tests bunched together give a rate that is wrong by the time you reach the far forecasts. A wrong answer gives a new set of intensities: press New forecast.",
             ]),
+        // cmb-33 Shape + Predict, test then forecast. A uniform stream, so a source's sideways shift depends on its height
+        // and not on x. The sets were chosen by examples/search_cmb33.rs with `validate_combo::shape_forecast_report`.
+        hints(combo_shape("cmb-33", "Same Push, Elsewhere", "Shape + Predict: test five sources, then forecast the exit for three you cannot test.",
+            Field::new().fixed(uni(1.0, 0.0)),
+            (0..7).map(|i| Region::exit(4.5, 0.45 * (3 - i) as f64, 0.225, (b'A' + i as u8) as char)).collect(),
+            Rules::Shape { start: SHAPE_START, goal: 0, zones: vec![zr(-3.0, -2.5, 2.0, 2.5)], kinds: vec![SourceKind::Repeller, SourceKind::Attractor], sources: 1, k: SHAPE_K, sigma: SHAPE_SIGMA, period: None, intensity: None,
+                forecast: Some(ShapeForecast { budget: 5, guard: 0.3, pool: cmb33_sets() }) }),
+            &[
+                "The stream is the same everywhere. Fly the same source at the same height but further left or right, and compare where the probe leaves.",
+                "Test both kinds. For each, compare how high the source is with how high the probe leaves; a source below the stream does the mirror image of one above it.",
+                "Use at least two repeller tests at clearly different heights and one attractor test, then reason between and beyond them. The red bands are mirrored: you cannot test the other side either.",
+            ]),
         // cmb-20 Survey + Shape + Position, the first level with three decisions: scout, then add a source and
         // choose a release slot, judged together by one flight. The hidden source sits on one of four places; the
         // opposite kind there cancels it (as in cmb-15), after which the probe still has to be released from one of the
@@ -957,6 +1000,7 @@ pub fn combo_levels() -> Vec<Level> {
                 pool: vec![(SourceKind::Attractor, v2(-2.29, 1.2)), (SourceKind::Repeller, v2(-0.88, 0.28)), (SourceKind::Attractor, v2(1.96, 1.4))],
                 k: 3.0,
                 sigma: 0.8,
+                dials: vec![],
                 streak: 3,
             })),
             &[
@@ -996,6 +1040,7 @@ pub fn combo_levels() -> Vec<Level> {
                 pool: vec![(SourceKind::Repeller, v2(-2.13, -1.45)), (SourceKind::Repeller, v2(0.48, -1.51)), (SourceKind::Attractor, v2(2.33, 0.0))],
                 k: 3.0,
                 sigma: 0.8,
+                dials: vec![],
                 streak: 3,
             })),
             &[
@@ -1024,6 +1069,7 @@ pub fn combo_levels() -> Vec<Level> {
                 pool: vec![(SourceKind::Attractor, v2(-1.06, 0.73)), (SourceKind::Repeller, v2(0.82, 0.11)), (SourceKind::Attractor, v2(1.89, -1.74))],
                 k: 3.0,
                 sigma: 0.8,
+                dials: vec![],
                 streak: 3,
             })),
             &[
@@ -1053,12 +1099,35 @@ pub fn combo_levels() -> Vec<Level> {
                 pool: vec![(SourceKind::Repeller, v2(-1.0, 0.0)), (SourceKind::Attractor, v2(-2.0, 2.0)), (SourceKind::Attractor, v2(0.0, -1.0))],
                 k: 3.0,
                 sigma: 0.8,
+                dials: vec![],
                 streak: 3,
             })),
             &[
                 "Two groups of choices: a source to add (orange plus: a repeller, blue minus: an attractor, or none) and a release slot. Commit them together. The first slot and \"none\" are never enough.",
                 "This time the hidden source is not exactly where you can add one, so no choice cancels it completely: pick the source that softens it most (the opposite kind, nearest to it), and the release slot has to make up what is left.",
                 "The slot that works depends on the hidden source: different sources need different slots, so reading where it is matters for this choice too. Three right commits in a row.",
+            ]),
+        // cmb-31 Steer + Shape + Tempo. Three decisions on one run: when to launch (the clock), which source to place and
+        // where, and one gust. A repeller circles in the field, so the launch phase decides where it is when the probe passes;
+        // the placed source bends the lane toward the target; the gust finishes the job. No pair is enough: with the default
+        // phase, with no source, or with no gust the probe misses (docs/07-combinations.md). Found by a continuous-penalty
+        // evolution search (examples/design31.rs) and checked with `three_way` for the own target, the target shrunk by 0.3
+        // and the target moved by 0.3 in x and in y.
+        hints(base("cmb-31", Chapter::Combo, "Right Place, Right Time", "Steer + Shape + Tempo: choose when to launch, place one source, then steer with a single gust.",
+            Field::new()
+                .fixed(uni(1.303, -0.908))
+                .fixed(Term::Orbiting { kind: SwirlKind::Radial, c: v2(0.922, -0.925), orbit: 2.001, omega: -w, phase: 0.014, k: 2.596, soft: 0.976 })
+                .fixed(vortex(-0.476, -2.224, -0.881, 0.955)),
+            vec![Region::target(4.741, 0.845, 0.927)],
+            Rules::Steer { start: v2(-5.0, 0.0), beats: 8, gust_budget: 1, gust_strength: 1.0, dirs: GustDirs::Eight, beat_time: 1.0, goal: 0, period: Some(T12), start_zone: None,
+                sources: Some(SteerSources { zones: vec![zr(-4.0, -3.0, 2.5, 3.0)], kinds: vec![SourceKind::Repeller, SourceKind::Attractor], max: 1, k: 5.101, sigma: 0.672 }),
+                dial: None,
+                companion: None,
+            }),
+            &[
+                "A repeller circles in the field, so where it is when the probe passes depends on when you launch. Pick a launch time and place a source: the default time, no source, or no gust each leave the probe short, so you need all three.",
+                "A source acts the whole way along the run, so it matters where the probe is when it passes: place it where it bends the lane toward the target for the launch time you chose. Only a narrow band of launch times works with any source.",
+                "You cannot change the launch time or the source once the first beat is played. Choose both, then spend the single gust where the field still falls short.",
             ]),
     ]
 }
@@ -1088,6 +1157,7 @@ fn shape_rules(goal: usize, zones: Vec<Zone>, kinds: Vec<SourceKind>, sources: u
         sigma: SHAPE_SIGMA,
         period: None,
         intensity: None,
+        forecast: None,
     }
 }
 fn combo_scout(
@@ -1113,6 +1183,22 @@ fn combo_sync(
     let mut l = base(id, Chapter::Combo, title, objective, field, regions, rules);
     l.max_time = 20.0;
     l
+}
+/// The forecast sets of `cmb-33`: `(kind, position)` of the three sources of each.
+fn cmb33_sets() -> Vec<Vec<(SourceKind, V2)>> {
+    use SourceKind::{Attractor as A, Repeller as R};
+    vec![
+        vec![(R, v2(1.5, 1.4)), (R, v2(-2.0, 1.05)), (R, v2(-1.5, -0.55))],
+        vec![(R, v2(-2.0, -0.55)), (A, v2(0.5, 0.3)), (R, v2(1.5, 1.15))],
+        vec![
+            (R, v2(-2.0, -1.15)),
+            (A, v2(-1.5, -0.75)),
+            (R, v2(1.5, 0.6)),
+        ],
+        vec![(R, v2(-1.0, 1.2)), (A, v2(0.0, 0.35)), (R, v2(-2.0, 0.55))],
+        vec![(R, v2(0.5, 0.6)), (R, v2(1.0, 1.4)), (R, v2(0.0, -1.0))],
+        vec![(R, v2(-1.0, 1.2)), (R, v2(1.0, -0.55)), (A, v2(0.5, -1.25))],
+    ]
 }
 fn combo_shape(
     id: &'static str,
@@ -1150,8 +1236,8 @@ pub fn combo_family(id: &str) -> usize {
         "cmb-7" | "cmb-8" | "cmb-9" | "cmb-10" | "cmb-22" | "cmb-23" | "cmb-24" | "cmb-28" => 1,
         "cmb-11" | "cmb-12" | "cmb-13" => 2,
         "cmb-14" | "cmb-15" | "cmb-16" | "cmb-17" | "cmb-18" | "cmb-19" | "cmb-29" | "cmb-27"
-        | "cmb-26" => 3,
-        "cmb-20" | "cmb-21" | "cmb-25" | "cmb-30" => 4,
+        | "cmb-26" | "cmb-33" | "cmb-34" => 3,
+        "cmb-20" | "cmb-21" | "cmb-25" | "cmb-30" | "cmb-31" => 4,
         _ => 0,
     }
 }
@@ -1167,7 +1253,10 @@ pub fn combo_requires(id: &str) -> &'static [&'static str] {
         "cmb-29" => &["tem-1", "sur-1"],
         "cmb-27" => &["tem-1", "exp-1"],
         "cmb-26" => &["pre-1", "exp-1"],
+        "cmb-33" => &["pre-1", "shp-1"],
+        "cmb-34" => &["exp-1", "sur-1"],
         "cmb-30" => &["pos-1", "shp-1", "sur-1"],
+        "cmb-31" => &["tem-1", "shp-1", "ste-1"],
         "cmb-11" | "cmb-12" => &["ste-1"],
         "cmb-22" => &["ste-1", "exp-1"],
         "cmb-13" => &["shp-1", "ste-1"],

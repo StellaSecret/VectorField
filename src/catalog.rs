@@ -130,6 +130,12 @@ fn rules(l: &Level) -> Vec<String> {
                 ScoutAct::Dial { .. } => ("Scout, then set the dial (Survey + Experiment)", format!("then {}; the choice is committed before the probe flies", describe(&r.act, false))),
                 ScoutAct::Seq(acts) => ("Scout, then act in several steps (Survey plus more than one other mechanic)", format!("then, one after another: {}; all the choices are committed together and one flight judges them", acts.iter().enumerate().map(|(i, a)| format!("({}) {}", i + 1, describe(a, true))).collect::<Vec<_>>().join("; "))),
             };
+            let act = if r.dials.is_empty() {
+                act
+            } else {
+                format!("each scout flies at a chosen dial setting ({}; the first is the default and the main probe's); the places of the hidden sources are marked; {}", r.dials.iter().map(|d| n(*d)).collect::<Vec<_>>().join(", "), act)
+            };
+            let mech = if r.dials.is_empty() { mech } else { "Scout with a dial (Experiment + Survey)" };
             let probe = match &r.act {
                 ScoutAct::Exit => format!("the main probe starts at {}", v(r.start)),
                 _ => format!("the main probe starts at {} unless a choice moves it", v(r.start)),
@@ -169,7 +175,15 @@ fn rules(l: &Level) -> Vec<String> {
             lines.push(format!("run time limit: {} s per probe", n(l.max_time)));
             lines
         }
-        Rules::Shape { start, goal, zones, kinds, sources, k, sigma, period, intensity } => vec![
+        Rules::Shape { start, zones, kinds, k, sigma, forecast: Some(f), .. } => vec![
+            "mechanic: **Shape + Predict**".to_string(),
+            format!("probe starts at {}; there is no target, the right edge holds exit gates", v(*start)),
+            format!("source kinds: {}; one at a time, strength k = {}, width sigma = {}", kinds.iter().map(|k| k.short()).collect::<Vec<_>>().join(", "), n(*k), n(*sigma)),
+            format!("placement areas: {}", zones.iter().map(zone).collect::<Vec<_>>().join("; ")),
+            format!("at most {} test runs, then the exit gate for each source of the set in play; a test of the same kind within {} in height (either side of the stream, any x) of a forecast source is refused", f.budget, n(f.guard)),
+            format!("forecast sets: {}", f.pool.iter().map(|s| s.iter().map(|(k, p)| format!("{} {}", k.short(), v(*p))).collect::<Vec<_>>().join(", ")).collect::<Vec<_>>().join(" / ")),
+        ],
+        Rules::Shape { start, goal, zones, kinds, sources, k, sigma, period, intensity, .. } => vec![
             "mechanic: **Shape**".to_string(),
             "the field layers above are the fixed background; the player adds sources to them".to_string(),
             format!("probe starts at {}; it must reach region {} ({}), and any hazard ends the run", v(*start), goal, l.regions[*goal].label),

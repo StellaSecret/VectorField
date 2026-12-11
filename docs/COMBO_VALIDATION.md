@@ -86,6 +86,14 @@ A hidden source from a pool (drawn at random each attempt, never the one just us
 | cmb-25 Cancel and Dial | 3 | 2-2, 7-2, 4-2 | 0/3 | 1/3 | 3/3 | 3/3 | 96% | 3 | 4/4 |
 | cmb-30 Pick the Lane | 3 | 6-7, 6-5, 1-5 | 0/3 | 1/3 | 3/3 | 3/3 | 96% | 3 | 4/4 |
 
+### Scout with a dial (Experiment + Survey)
+
+Each figure comes from every (start, setting) choice on a 3 by 5 grid of the strip (`validate_scout::dial_report`). *Known*: the chance that two scouts pin down which marked place holds the source, for two random choices and for a reader who picks from the visible trails. A scout *feels* a source if it records any push at all.
+
+| level | choices | felt at default or next | one scout enough | fewest choices per place | places whose setting depends on the start | known, random pair | pairs always enough | known, reader | settings enough on their own | moved places | moved gates |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| cmb-34 Stir to See | 75 | 0 | 0 | 4 | 3/3 | 46% | 3% | 100% | 0 | 4/4 | 4/4 |
+
 ## Test-then-report levels
 
 The winning launch phases must be one interval of a width the test budget can find, an informed player (scan every 2.4 s, then bisect each edge) must report it right for every hidden shift, and a player who makes five random tests and reports the hull of the hits must almost never be right (`validate_probe::report`; docs/07-combinations.md).
@@ -101,3 +109,11 @@ Each figure is the share of the level's forecast sets for which a model of a pla
 | level | forecast sets | tests / choices | blind | nearest | rule, spread | rule, shifted | rule, bunched | rule, random | rule, jittered (mean / worst set) | beside the refused |
 |---|---|---|---|---|---|---|---|---|---|---|
 | cmb-26 Test, Then Forecast | 6 sets of 3 | 4 of 5 | 0.8% | 0% | 100% | 100% | 0% | 40% | 98% / 92% | 0% |
+
+### Forecast levels (Shape + Predict)
+
+Each figure is a share of the level's forecast sets with every forecast right (`validate_combo::shape_forecast_report`, which defines the readers). *Blind*: random gates. *Shape reader*: no tests, `reader_sites` for the side only. *Nearest* and *rule*: five tests spread over the useful heights. *Bunched*: repeller tests within 0.4 of height. *Decisive*: forecasts that some simple strategy fails alone. The sets were selected to pass these measures, so they are not evidence about players.
+
+| level | sets | blind | Shape reader | nearest (worst set) | rule (mean / worst set) | beside the refused | bunched | decisive (min) | moved gates |
+|---|---|---|---|---|---|---|---|---|---|
+| cmb-33 Same Push, Elsewhere | 6 | 0.29% | 1.1% | 15% | 96% / 87% | 0% | 9% | 3/3 | 4/4 |

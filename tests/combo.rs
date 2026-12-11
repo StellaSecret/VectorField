@@ -60,8 +60,8 @@ fn the_new_levels_are_in_the_combination_chapter_after_the_old_six() {
         [
             "cmb-1", "cmb-2", "cmb-3", "cmb-4", "cmb-5", "cmb-6", "cmb-7", "cmb-8", "cmb-9",
             "cmb-10", "cmb-23", "cmb-24", "cmb-28", "cmb-22", "cmb-11", "cmb-12", "cmb-13",
-            "cmb-14", "cmb-15", "cmb-16", "cmb-17", "cmb-18", "cmb-19", "cmb-29", "cmb-27",
-            "cmb-26", "cmb-20", "cmb-21", "cmb-25", "cmb-30"
+            "cmb-14", "cmb-15", "cmb-16", "cmb-34", "cmb-17", "cmb-18", "cmb-19", "cmb-29",
+            "cmb-27", "cmb-26", "cmb-33", "cmb-20", "cmb-21", "cmb-25", "cmb-30", "cmb-31"
         ]
     );
     for id in TWO {
@@ -1002,6 +1002,7 @@ fn combination_levels_are_grouped_in_contiguous_families_that_fit_the_select_scr
     assert_eq!(levels::combo_family("cmb-17"), 3, "learn, then act");
     assert_eq!(levels::combo_family("cmb-20"), 4, "three decisions");
     assert_eq!(levels::combo_family("cmb-30"), 4, "three decisions");
+    assert_eq!(levels::combo_family("cmb-31"), 4, "three decisions");
     // the select screen has three columns (`levels::combo_column`). Each column's rows shrink to fit (44 px at most, 36 px
     // at least; headings 26 px, from y = 160, ending above the Back button at y = 740), so what must hold is that
     // every column fits with the smallest rows.
@@ -2034,4 +2035,200 @@ fn the_pair_fill_of_a_three_way_scan_tells_a_product_from_a_coupled_set() {
     };
     assert_eq!(coupled.pair_fill(), 0.5);
     assert_eq!(ThreeWayReport::default().pair_fill(), 0.0);
+}
+
+// ---------------------------------------------------------------- Shape + Predict: test, then forecast (cmb-33)
+#[test]
+fn shape_forecast_passes_every_measure() {
+    assert_eq!(levels::combo_family("cmb-33"), 3);
+    assert_eq!(levels::combo_requires("cmb-33"), ["pre-1", "shp-1"]);
+    let r = vfield::validate_combo::shape_forecast_report(&lv("cmb-33"));
+    assert_eq!(r.sets, 6);
+    assert!(r.failures().is_empty(), "{:?} {r:?}", r.failures());
+}
+
+#[test]
+fn shape_forecast_refuses_the_band_and_its_mirror_for_that_kind_only() {
+    let mut g = ShapeGame::new(lv("cmb-33"));
+    for (i, t) in g.targets().into_iter().enumerate() {
+        g.select(g.spec.kinds.iter().position(|k| *k == t.kind).unwrap())
+            .unwrap();
+        for y in [t.pos.y, -t.pos.y] {
+            assert!(
+                g.place(vfield::v2(0.0, y)).is_err(),
+                "forecast {} at {y}",
+                i + 1
+            );
+        }
+        assert!(g.sources.is_empty());
+    }
+    // the first set is all repellers, so an attractor may go where a repeller may not
+    g.select(1).unwrap();
+    assert!(g.place(g.targets()[0].pos).is_ok());
+}
+
+#[test]
+fn shape_forecast_game_limits_tests_and_wins_only_by_forecasting() {
+    let mut g = ShapeGame::new(lv("cmb-33"));
+    let truth: Vec<usize> = g
+        .targets()
+        .into_iter()
+        .map(|t| g.spec.exit_of(t).unwrap())
+        .collect();
+    assert!(g.refusal().is_some(), "nothing placed");
+    assert_eq!(g.forecast(&truth), None, "no evidence yet");
+    g.place(vfield::v2(0.0, 0.2)).unwrap();
+    for _ in 0..5 {
+        assert!(g.refusal().is_none());
+        assert!(!g.launch().success);
+    }
+    assert!(g.refusal().is_some() && !g.won, "budget spent");
+    let mut wrong = truth.clone();
+    wrong[0] = (wrong[0] + 1) % 7;
+    assert_eq!(g.forecast(&wrong), Some(false));
+    assert_eq!(g.forecast(&truth), None, "one answer per set");
+    let first = g.targets();
+    g.new_forecast();
+    assert!(g.targets() != first && g.attempts.is_empty() && g.sources.is_empty());
+    for y in [0.2, 2.0] {
+        g.select(0).unwrap();
+        g.sources.clear();
+        g.place(vfield::v2(-2.5, y)).unwrap();
+        g.launch();
+    }
+    let truth: Vec<usize> = g
+        .targets()
+        .into_iter()
+        .map(|t| g.spec.exit_of(t).unwrap())
+        .collect();
+    assert_eq!(g.forecast(&truth), Some(true));
+    assert!(g.won);
+}
+
+// ---------------------------------------------------------------- Experiment + Survey: scouts with a dial (cmb-34)
+#[test]
+fn dial_scouting_passes_every_measure() {
+    let l = lv("cmb-34");
+    assert_eq!(levels::combo_requires("cmb-34"), ["exp-1", "sur-1"]);
+    let r = vfield::validate_scout::dial_report(&l);
+    assert!(r.failures().is_empty(), "{:?} {r:?}", r.failures());
+    assert_eq!(vfield::validate_scout::dial_moves(&l), (4, 4));
+}
+
+#[test]
+fn dial_scouts_feel_nothing_unless_the_dial_is_turned() {
+    use vfield::validate_scout::dial_starts;
+    let spec = ScoutSpec::from_level(&lv("cmb-34"));
+    assert_eq!(spec.rules.dials[0], 0.0, "the default is no swirl");
+    let mut felt_at = vec![0; spec.rules.dials.len()];
+    for s in dial_starts(&spec) {
+        for d in 0..spec.rules.dials.len() {
+            for e in 0..spec.rules.pool.len() {
+                felt_at[d] += !spec.scout_at(e, s, d).pushes.is_empty() as usize;
+            }
+        }
+    }
+    assert_eq!((felt_at[0], felt_at[1]), (0, 0), "{felt_at:?}");
+    assert!(felt_at[2..].iter().any(|&n| n > 0), "{felt_at:?}");
+}
+
+#[test]
+fn dial_probe_flies_at_the_default_and_the_dial_is_a_scout_control() {
+    let mut g = ScoutGame::with_seed(lv("cmb-34"), 1);
+    assert!(g.set_dial(4) && !g.set_dial(5));
+    let spec = g.spec.clone();
+    let e = g.entry();
+    // the call is judged on the probe's flight without the swirl, whatever the dial was
+    let exit = spec.true_exit(e).0.unwrap();
+    g.place_scout(vfield::v2(-4.4, -3.0)).unwrap();
+    assert_eq!(g.scouts[0].dial, 4);
+    assert_eq!(g.call(exit), Ok(true));
+    assert!(g.next_attempt());
+    assert_eq!(g.dial, 0, "a new attempt starts at the default setting");
+}
+
+/// `cmb-31` (Steer + Shape + Tempo) meets the bar set for a three-decision level, at its own target and under the
+/// owner's robustness tests: the target shrunk by 0.3 keeps at least half the wins, and the target moved by 0.3 in x
+/// and in y keeps all three decisions needed, a window of 6 of 48 launch phases and blind fractions of at most 0.25.
+#[test]
+fn cmb_31_meets_the_three_decision_bar_and_its_robustness_tests() {
+    let l = lv("cmb-31");
+    assert_eq!(
+        levels::combo_requires("cmb-31"),
+        ["tem-1", "shp-1", "ste-1"]
+    );
+    let own = three_way(&l, 48, 1.0, false);
+    assert!(
+        own.all_needed(),
+        "phase 0, no source and no gust must each fail"
+    );
+    assert!(own.wins >= 60, "wins {}", own.wins);
+    assert!(own.phase_window() >= 6, "window {}", own.phase_window());
+    assert!(
+        own.blind_phase_fraction() <= 0.17,
+        "blind phases {}",
+        own.blind_phase_fraction()
+    );
+    assert!(
+        own.blind_source_fraction() <= 0.15,
+        "blind sources {}",
+        own.blind_source_fraction()
+    );
+    assert!(own.pair_fill() <= 0.5, "pair fill {}", own.pair_fill());
+    assert!(own.peak_plans >= 2, "peak {}", own.peak_plans);
+    let mut small = l.clone();
+    small.regions[0].radius -= 0.3;
+    let shrunk = three_way(&small, 48, 1.0, false);
+    assert!(
+        2 * shrunk.wins >= own.wins,
+        "shrunk {} of {}",
+        shrunk.wins,
+        own.wins
+    );
+    for (dx, dy) in [(0.3, 0.0), (-0.3, 0.0), (0.0, 0.3), (0.0, -0.3)] {
+        let m = three_way(
+            &shifted_kind(&l, dx, dy, sim::RegionKind::Target),
+            48,
+            1.0,
+            false,
+        );
+        assert!(m.all_needed(), "moved ({dx}, {dy}): all three needed");
+        assert!(
+            m.phase_window() >= 6,
+            "moved ({dx}, {dy}): window {}",
+            m.phase_window()
+        );
+        assert!(
+            m.blind_phase_fraction() <= 0.25,
+            "moved ({dx}, {dy}): blind phases {}",
+            m.blind_phase_fraction()
+        );
+        assert!(
+            m.blind_source_fraction() <= 0.25,
+            "moved ({dx}, {dy}): blind sources {}",
+            m.blind_source_fraction()
+        );
+    }
+    // the target lies inside the arena, like every other level's
+    let t = &l.regions[0];
+    assert!(t.center.y.abs() + t.radius <= 4.0 && t.center.x.abs() + t.radius <= 6.0);
+}
+
+/// A Steer level with a launch phase *and* a source to place has no single control axis: the one-control scan would
+/// try the phases with no source and call it unsolvable. `cmb-31` is the only such level and is measured by `three_way`.
+#[test]
+fn a_launch_phase_plus_a_source_is_a_three_way_steer_level_with_no_single_axis() {
+    let three: Vec<&str> = levels::combo_levels()
+        .iter()
+        .filter(|l| validate_combo::is_three_way_steer(l))
+        .map(|l| l.id)
+        .collect();
+    assert_eq!(three, ["cmb-31"]);
+    let l = lv("cmb-31");
+    assert!(validate_combo::axis_of(&l).is_none());
+    assert!(validate_combo::solvable(&l));
+    assert!(validate::solvable(&l) && validate::oracle_win(&l));
+    assert!(validate_combo::summarize(&l).contains("all three decisions needed: true"));
+    // the one-control Steer levels keep their axis
+    assert!(validate_combo::axis_of(&lv("cmb-13")).is_some());
 }

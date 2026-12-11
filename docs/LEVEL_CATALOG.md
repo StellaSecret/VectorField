@@ -1269,6 +1269,33 @@ World coordinates: x to the right, y up. Every level uses the bounds x in [-6, 6
   - 3 correct choices in a row complete the level; a wrong one resets the streak
   - run time limit: 20 s
 
+## cmb-34 - Stir to See (Combinations)
+
+- objective: Experiment + Survey: turn the dial to send scouts to the marked places, then call the probe's exit.
+- hint 1: The three rings mark where the hidden repeller may be. A scout flown with the dial at 0 goes straight and passes none of them.
+- hint 2: Turn the dial and watch the arrows: the swirl carries scouts up. Pick a start and a setting so that each scout passes close to a different ring.
+- hint 3: Two scouts are enough: if neither felt anything near the first two rings, it is the third. Then picture the probe (the diamond) flying past that source, and call its exit.
+- bounds: x in [-6, 6], y in [-4, 4]; simulation time limit: 20 s; seed: 9150439901
+- field layers (summed; a *tunable* layer is multiplied by the intensity):
+  1. fixed - uniform flow (1, 0)
+  2. tunable - vortex about (-2.9, -2.5): v = k perp(d) / (|d|^2 + soft^2), k = 1.5, soft = 1.2 (counter-clockwise)
+  (default intensity 0)
+- regions:
+  0. target 'A' centre (4.5, 2.7) radius 0.4
+  1. target 'B' centre (4.5, 1.9) radius 0.4
+  2. target 'C' centre (4.5, 1.1) radius 0.4
+  3. target 'D' centre (4.5, 0.3) radius 0.4
+  4. target 'E' centre (4.5, -0.5) radius 0.4
+- rules:
+  - mechanic: **Scout with a dial (Experiment + Survey)**
+  - the main probe starts at (-5, 1.1)
+  - the field layers above are the visible background; a hidden source is added to it in every flight
+  - hidden sources (one is drawn at random each attempt, never the one just used; strength 2.4, width 0.7): repeller at (-2.5, 1.25), repeller at (1.5, 2), repeller at (3, 0.25)
+  - up to 2 scouts per attempt, started anywhere in [-5.6, -4.4] x [-3.4, -2.6], each flying 5.7 s; the push each feels is shown (as in Survey)
+  - each scout flies at a chosen dial setting (0, 1, 2, 3, 4; the first is the default and the main probe's); the places of the hidden sources are marked; then call which of 5 exits the main probe will take: A at (4.5, 2.7), B at (4.5, 1.9), C at (4.5, 1.1), D at (4.5, 0.3), E at (4.5, -0.5); the call is committed before the probe flies
+  - 3 correct choices in a row complete the level; a wrong one resets the streak
+  - run time limit: 20 s
+
 ## cmb-17 - Scout, Then Steer (Combinations)
 
 - objective: Survey + Steer: scout the hidden source, then choose the gust plan that gets the probe to the target.
@@ -1401,6 +1428,31 @@ World coordinates: x to the right, y up. Every level uses the bounds x in [-6, 6
   - intensity range [0, 8]
   - challenge: Forecast: at most 4 test runs, then the exit at 3 untested intensities (sets: [[0.68, 5.62, 7.47], [0.57, 3.84, 5.83], [3.69, 5.83, 7.67], [0.67, 2.59, 4.32], [0.72, 2.69, 7.61], [1.56, 3.63, 5.94]]; a run within 0.7 of a forecast intensity is refused)
 
+## cmb-33 - Same Push, Elsewhere (Combinations)
+
+- objective: Shape + Predict: test five sources, then forecast the exit for three you cannot test.
+- hint 1: The stream is the same everywhere. Fly the same source at the same height but further left or right, and compare where the probe leaves.
+- hint 2: Test both kinds. For each, compare how high the source is with how high the probe leaves; a source below the stream does the mirror image of one above it.
+- hint 3: Use at least two repeller tests at clearly different heights and one attractor test, then reason between and beyond them. The red bands are mirrored: you cannot test the other side either.
+- bounds: x in [-6, 6], y in [-4, 4]; simulation time limit: 25 s; seed: 9150439900
+- field layers (summed; a *tunable* layer is multiplied by the intensity):
+  1. fixed - uniform flow (1, 0)
+- regions:
+  0. exit 'A' centre (4.5, 1.35) radius 0.225
+  1. exit 'B' centre (4.5, 0.9) radius 0.225
+  2. exit 'C' centre (4.5, 0.45) radius 0.225
+  3. exit 'D' centre (4.5, 0) radius 0.225
+  4. exit 'E' centre (4.5, -0.45) radius 0.225
+  5. exit 'F' centre (4.5, -0.9) radius 0.225
+  6. exit 'G' centre (4.5, -1.35) radius 0.225
+- rules:
+  - mechanic: **Shape + Predict**
+  - probe starts at (-5, 0); there is no target, the right edge holds exit gates
+  - source kinds: repeller, attractor; one at a time, strength k = 1.65, width sigma = 0.8
+  - placement areas: rectangle x in [-3, 2], y in [-2.5, 2.5]
+  - at most 5 test runs, then the exit gate for each source of the set in play; a test of the same kind within 0.3 in height (either side of the stream, any x) of a forecast source is refused
+  - forecast sets: repeller (1.5, 1.4), repeller (-2, 1.05), repeller (-1.5, -0.55) / repeller (-2, -0.55), attractor (0.5, 0.3), repeller (1.5, 1.15) / repeller (-2, -1.15), attractor (-1.5, -0.75), repeller (1.5, 0.6) / repeller (-1, 1.2), attractor (0, 0.35), repeller (-2, 0.55) / repeller (0.5, 0.6), repeller (1, 1.4), repeller (0, -1) / repeller (-1, 1.2), repeller (1, -0.55), attractor (0.5, -1.25)
+
 ## cmb-20 - Cancel and Launch (Combinations)
 
 - objective: Survey + Shape + Position: scout the hidden source, add a source to cancel it, and choose where to release the probe.
@@ -1490,3 +1542,28 @@ World coordinates: x to the right, y up. Every level uses the bounds x in [-6, 6
   - then, one after another: (1) choose one source to add from 9 numbered options, the last being none (1 repeller at (-2.32, 0.93), 2 repeller at (-0.72, -0.1), 3 repeller at (0.8, 0.01), 4 repeller at (2.08, 1.55), 5 attractor at (-2.32, 0.93), 6 attractor at (-0.72, -0.1), 7 attractor at (0.8, 0.01), 8 attractor at (2.08, 1.55)), same strength and width as the hidden ones; the probe from (-5, 0) must reach the target at (4.5, 1.2); (2) choose the release slot of the main probe from 8 numbered slots (1 at (-5, -3.3), 2 at (-5, -2.32), 3 at (-5, -1.55), 4 at (-5, -0.76), 5 at (-5, 0.03), 6 at (-5, 0.72), 7 at (-5, 1.51), 8 at (-5, 2.35)), which must reach the target at (4.5, 1.2); all the choices are committed together and one flight judges them
   - 3 correct choices in a row complete the level; a wrong one resets the streak
   - run time limit: 20 s
+
+## cmb-31 - Right Place, Right Time (Combinations)
+
+- objective: Steer + Shape + Tempo: choose when to launch, place one source, then steer with a single gust.
+- hint 1: A repeller circles in the field, so where it is when the probe passes depends on when you launch. Pick a launch time and place a source: the default time, no source, or no gust each leave the probe short, so you need all three.
+- hint 2: A source acts the whole way along the run, so it matters where the probe is when it passes: place it where it bends the lane toward the target for the launch time you chose. Only a narrow band of launch times works with any source.
+- hint 3: You cannot change the launch time or the source once the first beat is played. Choose both, then spend the single gust where the field still falls short.
+- bounds: x in [-6, 6], y in [-4, 4]; simulation time limit: 40 s; seed: 9150439898
+- field layers (summed; a *tunable* layer is multiplied by the intensity):
+  1. fixed - uniform flow (1.303, -0.908)
+  2. fixed - orbiting radial source: centre (0.922, -0.925) + 2.001 (cos(a), sin(a)), a = -0.5235987755982988 t + 0.014; k = 2.596, soft = 0.976
+  3. fixed - vortex about (-0.476, -2.224): v = k perp(d) / (|d|^2 + soft^2), k = -0.881, soft = 0.955 (clockwise)
+- regions:
+  0. target 'T' centre (4.741, 0.845) radius 0.927
+- rules:
+  - mechanic: **Steer**
+  - fixed start (-5, 0)
+  - beats 8; gust budget 1; gust strength 1; beat length 1 s
+  - gust directions: 8 (E, NE, N, NW, W, SW, S, SE)
+  - goal region 0 (T)
+  - launch phase is also chosen before the first beat, period 12 s
+  - start point: fixed
+  - sources are also placed before the first beat: up to 1 of repeller / attractor (strength 5.101, width 0.672), inside the placement area
+  - companion drone: none
+  - dial: not offered

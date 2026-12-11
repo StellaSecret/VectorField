@@ -8,7 +8,7 @@
 //! is a hazard region and the goal a target region, and a launch is `Level::run`. There is deliberately no
 //! function here that flies a path without recording it as a launch: the UI cannot preview a trajectory.
 use crate::field::{Field, SourceKind, V2};
-use crate::level::{Level, Rules, Zone};
+use crate::level::{Level, Rules, ShapeForecast, Zone};
 use crate::modes::survey::PUSH_MIN;
 use crate::sim::{Outcome, RegionKind, Trajectory};
 
@@ -34,6 +34,8 @@ pub enum PlaceError {
     Full,
     /// This level does not offer that kind.
     KindUnavailable,
+    /// Forecast levels: in the band refused for this forecast (numbered from 1).
+    Refused(usize),
 }
 impl PlaceError {
     pub fn message(self) -> String {
@@ -46,6 +48,9 @@ impl PlaceError {
             PlaceError::TooClose => "Too close to another source.".into(),
             PlaceError::Full => "No sources left: move or remove one.".into(),
             PlaceError::KindUnavailable => "This level does not offer that kind of source.".into(),
+            PlaceError::Refused(i) => {
+                format!("Refused: too close in height to forecast {i}, or to its mirror image.")
+            }
         }
     }
 }
@@ -66,6 +71,8 @@ pub struct ShapeSpec {
     pub period: Option<f64>,
     /// Combination levels: the dial range when the background intensity is also a control.
     pub intensity: Option<(f64, f64)>,
+    /// Combination levels: test, then forecast.
+    pub forecast: Option<ShapeForecast>,
 }
 
 impl ShapeSpec {
@@ -80,6 +87,7 @@ impl ShapeSpec {
             sigma,
             period,
             intensity,
+            forecast,
         } = &l.rules
         else {
             panic!("not a Shape level")
@@ -95,6 +103,16 @@ impl ShapeSpec {
             sigma: *sigma,
             period: *period,
             intensity: *intensity,
+            forecast: forecast.clone(),
+        }
+    }
+
+    /// The exit gate (position in `Level::exits`) the true simulation takes with this one source; `None` if the run ends
+    /// any other way.
+    pub fn exit_of(&self, s: Source) -> Option<usize> {
+        match self.fly(&[s]).outcome {
+            Outcome::Reached(r) => self.level.exits().iter().position(|&e| e == r),
+            _ => None,
         }
     }
 
@@ -205,8 +223,12 @@ pub struct ShapeGame {
     pub phase: f64,
     /// Background intensity (only moves in a level with a dial).
     pub intensity: f64,
+    /// Every launch (in a forecast level: the tests of the current set only).
     pub attempts: Vec<Attempt>,
     pub won: bool,
+    /// Forecast levels: which set of `pool` is in play, and whether it has been answered.
+    pub set: usize,
+    pub answered: bool,
 }
 
 impl ShapeGame {
@@ -221,6 +243,65 @@ impl ShapeGame {
             intensity,
             attempts: vec![],
             won: false,
+            set: 0,
+            answered: false,
+        }
+    }
+    /// Forecast levels: the sources to forecast now (empty otherwise).
+    pub fn targets(&self) -> Vec<Source> {
+        match &self.spec.forecast {
+            Some(f) if !f.pool.is_empty() => f.pool[self.set % f.pool.len()]
+                .iter()
+                .map(|&(kind, pos)| Source { kind, pos })
+                .collect(),
+            _ => vec![],
+        }
+    }
+    pub fn tests_left(&self) -> Option<usize> {
+        self.spec
+            .forecast
+            .as_ref()
+            .map(|f| f.budget.saturating_sub(self.attempts.len()))
+    }
+    /// Why a launch is not allowed right now (always `None` outside forecast levels). A refused launch costs nothing; a source in a refused
+    /// band cannot be placed at all (`band_at`).
+    pub fn refusal(&self) -> Option<String> {
+        let f = self.spec.forecast.as_ref()?;
+        if self.answered {
+            return Some("This set has been answered. Press New forecast.".into());
+        }
+        if self.attempts.len() >= f.budget {
+            return Some("No test runs left. Forecast now, or press New forecast.".into());
+        }
+        self.sources
+            .is_empty()
+            .then(|| "Place a source to test.".into())
+    }
+    /// Evidence needed before a forecast is accepted.
+    pub fn can_forecast(&self) -> bool {
+        self.spec.forecast.is_some() && !self.answered && self.attempts.len() >= 2
+    }
+    /// Commit one gate per target. `None` if not allowed yet; otherwise whether every one is right.
+    pub fn forecast(&mut self, gates: &[usize]) -> Option<bool> {
+        let targets = self.targets();
+        if !self.can_forecast() || gates.len() != targets.len() {
+            return None;
+        }
+        let ok = targets
+            .iter()
+            .zip(gates)
+            .all(|(&t, &g)| self.spec.exit_of(t) == Some(g));
+        self.answered = true;
+        self.won |= ok;
+        Some(ok)
+    }
+    /// A new set of targets; the tests of the old one are discarded.
+    pub fn new_forecast(&mut self) {
+        if self.spec.forecast.is_some() {
+            self.set += 1;
+            self.answered = false;
+            self.attempts.clear();
+            self.sources.clear();
         }
     }
     pub fn period(&self) -> Option<f64> {
@@ -261,7 +342,21 @@ impl ShapeGame {
         self.spec.max_sources - self.sources.len()
     }
 
+    /// Forecast levels: the forecast (from 1) whose band holds a source of `kind` at `p`.
+    pub fn band_at(&self, kind: SourceKind, p: V2) -> Option<usize> {
+        let f = self.spec.forecast.as_ref()?;
+        let h = |q: V2| (q.y - self.spec.start.y).abs();
+        self.targets()
+            .iter()
+            .position(|t| t.kind == kind && (h(p) - h(t.pos)).abs() < f.guard - 1e-9)
+            .map(|i| i + 1)
+    }
+
     fn check(&self, p: V2, ignore: Option<usize>) -> Result<(), PlaceError> {
+        let kind = ignore.map_or(self.kind(), |i| self.sources[i].kind);
+        if let Some(i) = self.band_at(kind, p) {
+            return Err(PlaceError::Refused(i));
+        }
         if let Some(e) = self.spec.site_error(p) {
             return Err(e);
         }
@@ -323,9 +418,12 @@ impl ShapeGame {
     }
     /// Launch the probe through the combined field. Free and repeatable (even with no sources, which flies the
     /// background alone). This is the only way a path is ever computed for the player.
+    ///
+    /// In a forecast level this is a *test*: it can never win, and calling it while `refusal` is `Some` is a bug.
     pub fn launch(&mut self) -> &Attempt {
+        assert!(self.refusal().is_none(), "launch while refused");
         let traj = self.spec.fly_at(&self.sources, self.phase, self.intensity);
-        let success = self.spec.reached(&traj);
+        let success = self.spec.forecast.is_none() && self.spec.reached(&traj);
         self.won |= success;
         self.attempts.push(Attempt {
             sources: self.sources.clone(),

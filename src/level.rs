@@ -317,6 +317,20 @@ pub struct ScoutRules {
     pub sigma: f64,
     /// Correct calls in a row needed to complete the level.
     pub streak: usize,
+    /// Combination levels only (Experiment + Survey): the dial settings a *scout* may be flown at, the first being the
+    /// default. The main probe always flies at that default, hidden sources ignore the dial, and the places of `pool`
+    /// are shown to the player. Empty: no dial, and the pool is secret.
+    pub dials: Vec<f64>,
+}
+
+/// Shape + Predict (`cmb-33`). The player flies at most `budget` test sources, then names the exit gate for each source of
+/// `pool[set]`. A test of the same kind as a forecast source whose height (distance from the stream through the start,
+/// either side) is within `guard` of it is refused, at any x. There is no target: `goal` is unused.
+#[derive(Clone, Debug)]
+pub struct ShapeForecast {
+    pub budget: usize,
+    pub guard: f64,
+    pub pool: Vec<Vec<(SourceKind, V2)>>,
 }
 
 #[derive(Clone, Debug)]
@@ -417,6 +431,8 @@ pub enum Rules {
         sigma: f64,
         period: Option<f64>,
         intensity: Option<(f64, f64)>,
+        /// Combination levels only (Shape + Predict): test a few placements, then forecast the exit of others.
+        forecast: Option<ShapeForecast>,
     },
     /// Coordinate several probes. Every probe has a fixed start and flies the same fixed field (`Level::field`,
     /// periodic in most levels, `period`); the player chooses only *when each one is released*, a delay between 0 and

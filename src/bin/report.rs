@@ -41,6 +41,22 @@ fn main() {
             })
             .collect();
         print!("{}", vfield::validate_combo::forecast_section(&forecasts));
+        let shape_forecasts: Vec<_> = levels::combo_levels()
+            .into_iter()
+            .filter(|l| {
+                matches!(
+                    l.rules,
+                    vfield::level::Rules::Shape {
+                        forecast: Some(_),
+                        ..
+                    }
+                )
+            })
+            .collect();
+        print!(
+            "{}",
+            vfield::validate_combo::shape_forecast_section(&shape_forecasts)
+        );
         return;
     }
     if std::env::args().any(|a| a == "--sync") {
