@@ -311,9 +311,6 @@ struct VM {
 }
 
 impl VM {
-    fn all_needed(&self) -> bool {
-        self.wins > 0 && self.gust_free == 0 && self.ph0 == 0 && self.none == 0
-    }
     fn blind_phase(&self) -> f64 {
         self.n_phase as f64 / PH as f64
     }
@@ -685,24 +682,6 @@ fn fmt(x: &X) -> String {
         .map(|v| v.to_string())
         .collect::<Vec<_>>()
         .join(",")
-}
-
-fn parse(line: &str) -> Option<X> {
-    let v: Vec<f64> = line
-        .split(',')
-        .filter_map(|s| s.trim().parse().ok())
-        .collect();
-    if v.len() == NP {
-        let mut x = [0.0; NP];
-        x.copy_from_slice(&v);
-        Some(x)
-    } else if v.len() == NP + 1 {
-        let mut x = [0.0; NP];
-        x.copy_from_slice(&v[1..]);
-        Some(x)
-    } else {
-        None
-    }
 }
 
 fn load(path: &str) -> Vec<(f64, X)> {

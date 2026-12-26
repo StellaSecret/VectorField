@@ -719,11 +719,11 @@ fn the_careful_reader_is_used_only_for_sequences() {
         .pick_robust(kind, pos, 0.3)
         .expect("the exact source has a safe option");
     assert!(spec.try_option(&spec.field_with(kind, pos), o).0);
-    let _ = (levels::combo_levels()
+    let _ = levels::combo_levels()
         .iter()
         .filter(|l| matches!(&l.rules, Rules::Scout(r) if matches!(r.act, ScoutAct::Seq(_))))
         .count()
-        >= 1);
+        >= 1;
 }
 
 #[test]

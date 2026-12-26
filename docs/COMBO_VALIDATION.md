@@ -85,6 +85,7 @@ A hidden source from a pool (drawn at random each attempt, never the one just us
 | cmb-21 Cancel and Steer | 3 | 5-3, 7-3, 4-3 | 1/3 | 1/3 | 3/3 | 3/3 | 96% | 3 | 4/4 |
 | cmb-25 Cancel and Dial | 3 | 2-2, 7-2, 4-2 | 0/3 | 1/3 | 3/3 | 3/3 | 96% | 3 | 4/4 |
 | cmb-30 Pick the Lane | 3 | 6-7, 6-5, 1-5 | 0/3 | 1/3 | 3/3 | 3/3 | 96% | 3 | 4/4 |
+| cmb-35 Which Way Round | 3 | 1, 2, 4 | 0/3 | 1/3 | 3/3 | 3/3 | 92% | 3 | 4/4 |
 
 ### Scout with a dial (Experiment + Survey)
 
