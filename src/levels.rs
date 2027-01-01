@@ -1277,6 +1277,37 @@ pub fn combo_levels() -> Vec<Level> {
         // delay: B goes first); a hidden source's winning delay differs from the others' by seconds, the default (0)
         // wins for none, and no delay wins for two. The clock-dependent push is what lets a wrong delay send a probe past
         // the target as well as make it arrive at the wrong moment. Found by examples/search_cmb35.rs
+        // cmb-48 Survey + Shape + Tempo. Scout the hidden source, add one repeller at one of three spots (or none) and
+        // pick the launch moment. Each source has one winning pair; neither "none" nor the first moment ever wins. Tuned
+        // by examples/refine_cmb48.rs until it passed `validate_scout::pair_score` (docs/07-combinations.md).
+        hints(combo_scout("cmb-48", "Push and Pulse", "Survey + Shape + Tempo: scout, add one source, and pick the moment to launch.",
+            Field::new()
+                .fixed(uni(1.08, 0.09))
+                .fixed(vortex(0.72, -1.83, -0.74, 0.84))
+                .fixed(Term::Radial { c: v2(3.3, 1.42), k: -1.0, soft: 0.98 })
+                .fixed(Term::Modulated { inner: Box::new(uni(-0.04, 0.41)), offset: 0.0, amp: 1.0, omega: TAU / T12, phase: 0.79 }),
+            vec![Region::target(4.42, -0.6, 0.75)],
+            Rules::Scout(ScoutRules {
+                act: ScoutAct::Seq(vec![
+                    ScoutAct::Cancel { sites: vec![(SourceKind::Repeller, v2(2.07, 1.49)), (SourceKind::Repeller, v2(-1.61, 1.06)), (SourceKind::Repeller, v2(-2.77, -0.44))], goal: 0 },
+                    ScoutAct::Phase { phases: vec![7.5, 11.8, 4.5, 6.0], goal: 0 },
+                ]),
+                start: v2(-5.0, -0.33),
+                exits: vec![],
+                scouts: 3,
+                zone: Rect::new(-5.6, -3.0, -4.4, 3.0),
+                scout_time: 6.0,
+                pool: vec![(SourceKind::Attractor, v2(0.84, 0.6)), (SourceKind::Attractor, v2(-1.9, 1.39)), (SourceKind::Repeller, v2(-0.85, -1.0))],
+                k: 2.1,
+                sigma: 0.78,
+                streak: 3,
+                dials: vec![],
+            })),
+            &[
+                "A source you cannot see bends the flow. Send scouts from the shaded strip to find out where it is and whether it pulls or pushes.",
+                "Each hidden source needs its own spot and its own launch moment. Neither adding nothing nor the first moment ever reaches the target.",
+                "Find the source first. The flow also pulses, so a spot that works at one moment misses at another: choose the two together.",
+            ]),
         // cmb-49 Survey + Steer + Position. Scout the hidden source, pick the start and the gust plan. Each source has one
         // winning pair; neither the first start nor "no gusts" ever wins. A near miss of examples/search_cmb48_49.rs
         // refined by examples/refine_cmb49.rs until it passed all nine fixed checks (docs/07-combinations.md).
@@ -1559,14 +1590,14 @@ pub fn combo_column(family: usize) -> usize {
     match family {
         0 | 1 => 0,
         2 | 3 => 1,
-        4 | 5 => 2,
-        6 => 0,
+        4 => 2,
+        5 | 6 => 0,
         _ => 1,
     }
 }
-/// The page of the select screen a family is drawn on. The two newest groups are on the second: one page is full.
+/// The page of the select screen a family is drawn on. The last three groups are on the second: one page is full.
 pub fn combo_page(family: usize) -> usize {
-    usize::from(family >= 6)
+    usize::from(family >= 5)
 }
 pub fn combo_family(id: &str) -> usize {
     match id {
@@ -1575,7 +1606,7 @@ pub fn combo_family(id: &str) -> usize {
         "cmb-14" | "cmb-15" | "cmb-16" | "cmb-17" | "cmb-18" | "cmb-19" | "cmb-29" | "cmb-27"
         | "cmb-26" | "cmb-33" | "cmb-34" => 3,
         "cmb-20" | "cmb-21" | "cmb-25" | "cmb-30" | "cmb-31" | "cmb-39" | "cmb-40" | "cmb-44"
-        | "cmb-45" | "cmb-47" | "cmb-49" => 4,
+        | "cmb-45" | "cmb-47" | "cmb-48" | "cmb-49" => 4,
         "cmb-35" | "cmb-36" | "cmb-38" => 5,
         "cmb-32" => 6,
         "cmb-46" => 7,
@@ -1597,6 +1628,7 @@ pub fn combo_requires(id: &str) -> &'static [&'static str] {
         "cmb-32" => &["pos-1", "shp-1"],
         "cmb-46" => &["pre-1", "tem-1"],
         "cmb-47" => &["shp-1", "sur-1", "syn-1"],
+        "cmb-48" => &["shp-1", "sur-1", "tem-1"],
         "cmb-49" => &["pos-1", "ste-1", "sur-1"],
         "cmb-38" => &["pos-1", "sur-1", "syn-1"],
         "cmb-33" => &["pre-1", "shp-1"],

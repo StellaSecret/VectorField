@@ -1138,10 +1138,8 @@ fn a_long_list_of_winners_is_cut_to_three_and_a_count() {
 // ---------------------------------------------------------------- Survey + Steer + Position (cmb-49)
 #[test]
 fn cmb_49_passes_the_thirteen_checks_it_was_built_to() {
-    use vfield::field::v2;
-    use vfield::level::Rules;
     use vfield::modes::scout::ScoutSpec;
-    use vfield::validate_scout::report;
+    use vfield::validate_scout::{pair_score, PAIR_CHECKS};
     let l = vfield::levels::all()
         .into_iter()
         .find(|l| l.id == "cmb-49")
@@ -1155,30 +1153,26 @@ fn cmb_49_passes_the_thirteen_checks_it_was_built_to() {
     let spec = ScoutSpec::from_level(&l);
     assert_eq!(spec.options(), 16);
     assert!((0..3).all(|e| spec.winners(e).len() == 1));
-    let check = |level: &vfield::level::Level, what: &str| {
-        let m = report(level);
-        assert!(
-            m.distinct && m.reader_right == 3 && m.visible_right == 0 && m.best_fixed == 1,
-            "{what}"
-        );
-        assert!(m.tolerance >= 0.9, "{what}: {}", m.tolerance);
-        assert_eq!(m.neutral_wins, [Some(0), Some(0)], "{what}");
-    };
-    check(&l, "as built");
-    for (x, y) in [(0.15, 0.0), (-0.15, 0.0), (0.0, 0.15), (0.0, -0.15)] {
-        let mut target = l.clone();
-        target.regions[0].center = target.regions[0].center + v2(x, y);
-        check(&target, &format!("target moved ({x}, {y})"));
-        let mut sources = l.clone();
-        if let Rules::Scout(r) = &mut sources.rules {
-            for s in &mut r.pool {
-                s.1 = s.1 + v2(x, y);
-            }
-        }
-        check(&sources, &format!("sources moved ({x}, {y})"));
-    }
-    // and the repository's own, larger, move of the target (0.3)
-    for ((dx, dy), ok) in vfield::validate_scout::robustness(&l) {
-        assert!(ok, "target moved ({dx}, {dy})");
-    }
+    let score = pair_score(&l);
+    assert_eq!(score.passed, PAIR_CHECKS, "{:?}", score.failed);
+}
+
+// ---------------------------------------------------------------- Survey + Shape + Tempo (cmb-48)
+#[test]
+fn cmb_48_passes_all_thirteen_checks() {
+    use vfield::modes::scout::ScoutSpec;
+    use vfield::validate_scout::{pair_score, PAIR_CHECKS};
+    let l = vfield::levels::all()
+        .into_iter()
+        .find(|l| l.id == "cmb-48")
+        .expect("cmb-48 exists");
+    assert_eq!(vfield::levels::combo_family("cmb-48"), 4);
+    assert_eq!(
+        vfield::levels::combo_requires("cmb-48"),
+        ["shp-1", "sur-1", "tem-1"]
+    );
+    assert!(vfield::validate::solvable(&l) && vfield::validate::oracle_win(&l));
+    assert_eq!(ScoutSpec::from_level(&l).options(), 16);
+    let score = pair_score(&l);
+    assert_eq!(score.passed, PAIR_CHECKS, "{:?}", score.failed);
 }

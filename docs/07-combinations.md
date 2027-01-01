@@ -102,7 +102,7 @@ The hidden source is drawn at random from a pool of three each attempt (never th
 
 **Limits.** `cmb-17` is a choice of prepared plans, not closed-loop steering: a live steer would show the probe's own flight and make the scouting unnecessary, so the Steer decision here is only which gust plan suits the source. A plan that ends before the target is reached fails, and the probe gets six beats. The reader model triangulates exactly and picks the first working option; nobody has played these levels, and the game screens for the new acts have been compiled but not run by a person.
 
-## The front page with 44 combination levels
+## The front page with 45 combination levels
 
 One progress pip per level stops fitting a card above 8 levels, so the Combinations card on the menu shows a bar with one tick per level and the count (the other cards keep their pips). The select screen lists the combination levels under eight headings in three columns (`levels::combo_column`: the first two families on the left, the next two in the middle, the next two on the right, the last two on page 2): *First combinations* (`cmb-1` to `cmb-6`) and *Two controls before the run* (`cmb-7` to `cmb-10`, `cmb-22`, `cmb-23`, `cmb-24`, `cmb-28`) on the left, *Set up, then steer* (`cmb-11` to `cmb-13`) and *Learn, then act* (`cmb-14` to `cmb-19`, `cmb-26`, `cmb-27`, `cmb-29`, `cmb-33` and `cmb-34`) in the middle, and *Three decisions* (`cmb-20`, `cmb-21`, `cmb-25`, `cmb-30`, `cmb-31`, `cmb-39`, `cmb-40`, `cmb-44`, `cmb-45`, `cmb-47`), *Time two probes* (`cmb-35`, `cmb-36` and `cmb-38`) on the right; *Start, then source* (`cmb-32`) and *Test, then forecast* (`cmb-46`) are on a second page (Tab) (`levels::combo_family`). Each row shows the level's id (`cmb-N`), not its position in the list (the list order is not the numeric order: for example the 11th row is `cmb-23`), so a row can be matched to these docs and to the answer key. Titles and objectives are cut to the row with "..." when they are too long; the full objective of the pointed-at row is written next to the Back button, with the reason a locked level is locked. Each column's rows shrink to fit above the Back button (44 px at most, 36 px at least, headings 26 px; below 40 px the objective line is dropped), so a column holds up to 14 rows with two headings and up to 13 with three: the columns of page 1 have 14, 14 and 13 rows now (the middle one is full, and the left one has no room for another row), so about one more level fits on the right before a column is full. `cmb-32` is a two-control level but has its own heading for that reason. A test checks that the families are contiguous and that every column fits at 36 px. The layout has been looked at on a virtual display, not on a real screen. **Order of play.** `App::level_unlocked` opens a level only when the level before it *in the list* is done and the levels in `combo_requires` are done; the select screen uses it for both the lock drawing and the click. Two ways round it exist: the `U` key (unlock all, a session switch that is not saved but whose completions are), and, until this was fixed, the Next button, which opened the following level without the prerequisite check (`next_level_after` now applies it; a test pins it). A save made while `U` was on contains levels that were finished out of order, which is the likely cause of a screen where `cmb-1` to `cmb-5` have no check mark and later rows do; that is an explanation that fits the code, not something that was reproduced from a save file.
 
@@ -731,7 +731,7 @@ A `Meet` whose first choice is not B's start but where to add one repeller (`sit
 
 ## The second page of the Combinations list
 
-Each column of the list was full, so `levels::combo_page` puts the two one-level groups ("A start, then a source" and "Test, then forecast") on a second page (button or Tab). The row-height limit is unchanged and is tested on each page.
+Each column of the list was full, so `levels::combo_page` puts the last three groups ("Time two probes", "A start, then a source" and "Test, then forecast") on a second page (button or Tab). The row-height limit is unchanged and is tested on each page.
 
 ## Survey + Steer + Position: `cmb-49` Lane and Gust
 
@@ -743,7 +743,13 @@ Scout the hidden source, then pick one of four starts and one of three gust plan
 
 **Limits.** The design was tuned against these exact thirteen checks, so passing them says less than it would for an untuned design: other nudge sizes were not tried. The three hidden sources are all attractors. Nobody has played it.
 
-**`cmb-48`** (Survey + Shape + Tempo) is not built: no design has passed. The number is left free.
+## Survey + Shape + Tempo: `cmb-48` Push and Pulse
+
+Scout the hidden source, add one repeller at one of three spots (or none), and pick one of four launch moments: 16 pairs. Same bars as `cmb-49`, now one function, `validate_scout::pair_score`, used by both tests.
+
+**Search.** No design from `examples/search_cmb48_49.rs` passed. The closest passed the level as built and no moved copy (1 of 13). `examples/refine_cmb48.rs` changed it a little at a time, keeping a change only if the score was no worse, and reached 13 of 13.
+
+**Limits.** Tuned against these exact checks, so other moves may do worse. Nobody has played it.
 
 ## Status at the end of the validation work
 

@@ -1688,6 +1688,30 @@ World coordinates: x to the right, y up. Every level uses the bounds x in [-6, 6
   - 3 correct choices in a row complete the level; a wrong one resets the streak
   - run time limit: 20 s
 
+## cmb-48 - Push and Pulse (Combinations)
+
+- objective: Survey + Shape + Tempo: scout, add one source, and pick the moment to launch.
+- hint 1: A source you cannot see bends the flow. Send scouts from the shaded strip to find out where it is and whether it pulls or pushes.
+- hint 2: Each hidden source needs its own spot and its own launch moment. Neither adding nothing nor the first moment ever reaches the target.
+- hint 3: Find the source first. The flow also pulses, so a spot that works at one moment misses at another: choose the two together.
+- bounds: x in [-6, 6], y in [-4, 4]; simulation time limit: 20 s; seed: 9150439936
+- field layers (summed; a *tunable* layer is multiplied by the intensity):
+  1. fixed - uniform flow (1.08, 0.09)
+  2. fixed - vortex about (0.72, -1.83): v = k perp(d) / (|d|^2 + soft^2), k = -0.74, soft = 0.84 (clockwise)
+  3. fixed - radial about (3.3, 1.42): v = k d / (|d|^2 + soft^2), k = -1, soft = 0.98 (attracts)
+  4. fixed - modulated: [uniform flow (-0.04, 0.41)] x (0 + 1 sin(0.5235987755982988 t + 0.79))
+- regions:
+  0. target 'T' centre (4.42, -0.6) radius 0.75
+- rules:
+  - mechanic: **Scout, then act in several steps (Survey plus more than one other mechanic)**
+  - the main probe starts at (-5, -0.33) unless a choice moves it
+  - the field layers above are the visible background; a hidden source is added to it in every flight
+  - hidden sources (one is drawn at random each attempt, never the one just used; strength 2.1, width 0.78): attractor at (0.84, 0.6), attractor at (-1.9, 1.39), repeller at (-0.85, -1)
+  - up to 3 scouts per attempt, started anywhere in [-5.6, -4.4] x [-3, 3], each flying 6 s; the push each feels is shown (as in Survey)
+  - then, one after another: (1) choose one source to add from 4 numbered options, the last being none (1 repeller at (2.07, 1.49), 2 repeller at (-1.61, 1.06), 3 repeller at (-2.77, -0.44)), same strength and width as the hidden ones; the probe from (-5, -0.33) must reach the target at (4.42, -0.6); (2) choose the launch phase of the main probe from 4 numbered options (7.5, 11.8, 4.5, 6 s; the first is the default), which must reach the target at (4.42, -0.6); all the choices are committed together and one flight judges them
+  - 3 correct choices in a row complete the level; a wrong one resets the streak
+  - run time limit: 20 s
+
 ## cmb-49 - Lane and Gust (Combinations)
 
 - objective: Survey + Steer + Position: scout, then pick where to start and which gusts to fire.

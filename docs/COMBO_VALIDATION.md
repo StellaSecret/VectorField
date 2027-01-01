@@ -93,6 +93,7 @@ A hidden source from a pool (drawn at random each attempt, never the one just us
 | cmb-40 Trim and Nudge | 3 | 3-2, 2-4, 1-3 | 0/3 | 1/3 | 3/3 | 3/3 | 100% | 3 | 4/4 |
 | cmb-44 Which Lane, Which Moment | 3 | 1-11s, 2-3s, 3-8s | 1/3 | 1/3 | 3/3 | 3/3 | 100% | 3 | 4/4 |
 | cmb-47 Brace and Time | 3 | 1-2, 2-4, 3-3 | 0/3 | 1/3 | 3/3 | 3/3 | 100% | 3 | 4/4 |
+| cmb-48 Push and Pulse | 3 | 1-11.8s, 2-4.5s, 3-6s | 0/3 | 1/3 | 3/3 | 3/3 | 100% | 3 | 4/4 |
 | cmb-49 Lane and Gust | 3 | 2-1, 3-2, 4-3 | 0/3 | 1/3 | 3/3 | 3/3 | 100% | 3 | 4/4 |
 | cmb-35 Which Way Round | 3 | 1, 2, 4 | 0/3 | 1/3 | 3/3 | 3/3 | 92% | 3 | 4/4 |
 | cmb-38 Where and When | 3 | 1-1, 2-2, 3-4 | 0/3 | 1/3 | 3/3 | 3/3 | 92% | 3 | 3/4 |

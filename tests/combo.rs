@@ -62,8 +62,8 @@ fn the_new_levels_are_in_the_combination_chapter_after_the_old_six() {
             "cmb-10", "cmb-23", "cmb-24", "cmb-28", "cmb-22", "cmb-11", "cmb-12", "cmb-13",
             "cmb-14", "cmb-15", "cmb-16", "cmb-34", "cmb-17", "cmb-18", "cmb-19", "cmb-29",
             "cmb-27", "cmb-26", "cmb-33", "cmb-20", "cmb-21", "cmb-25", "cmb-30", "cmb-31",
-            "cmb-39", "cmb-40", "cmb-44", "cmb-45", "cmb-47", "cmb-49", "cmb-35", "cmb-36",
-            "cmb-38", "cmb-32", "cmb-46"
+            "cmb-39", "cmb-40", "cmb-44", "cmb-45", "cmb-47", "cmb-48", "cmb-49", "cmb-35",
+            "cmb-36", "cmb-38", "cmb-32", "cmb-46"
         ]
     );
     for id in TWO {

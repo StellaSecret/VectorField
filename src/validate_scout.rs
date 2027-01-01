@@ -221,6 +221,91 @@ pub fn robustness(level: &Level) -> Vec<((f64, f64), bool)> {
         .collect()
 }
 
+// ------------------------------------------------------------------ two-choice sequences (`cmb-48`, `cmb-49`)
+/// The small move of the target, and of the hidden sources, that a two-choice sequence must survive (besides `MOVE`).
+pub const PAIR_NUDGE: f64 = 0.15;
+/// The number of checks in `pair_score`.
+pub const PAIR_CHECKS: usize = 13;
+
+/// How a two-choice scout sequence does against its bars. One function, so that searches, refiners and tests cannot
+/// drift apart.
+#[derive(Clone, Debug, Default)]
+pub struct PairScore {
+    /// The level as built passes (without this nothing else counts).
+    pub built: bool,
+    /// Checks passed, of `PAIR_CHECKS`.
+    pub passed: usize,
+    /// How close the checks are to passing; only a guide for a refiner, never a bar.
+    pub closeness: f64,
+    pub failed: Vec<String>,
+}
+
+/// The bars: as built, each hidden source has exactly one winning pair; then, as built and with the target or the hidden
+/// sources moved `PAIR_NUDGE` in four directions: the winners differ, the located-source reader is right every time,
+/// the visible arrows never, no fixed choice more than once, tolerance at least 90%, and neither control's neutral
+/// choice ever wins. Last, the report's own measure holds with the target moved `MOVE` in four directions.
+pub fn pair_score(level: &Level) -> PairScore {
+    let mut out = PairScore::default();
+    let check = |out: &mut PairScore, l: &Level, what: String, extra: bool| {
+        let m = report(l);
+        let neutral = m.neutral_wins == [Some(0), Some(0)];
+        let ok = extra
+            && neutral
+            && m.distinct
+            && m.reader_right == m.entries
+            && m.visible_right == 0
+            && m.best_fixed == 1
+            && m.tolerance >= 0.9;
+        out.closeness += m.tolerance
+            + m.reader_right as f64 / m.entries.max(1) as f64
+            + 0.25 * f64::from(u8::from(neutral))
+            + 0.25 * f64::from(u8::from(m.visible_right == 0))
+            + 0.25 * f64::from(u8::from(m.best_fixed == 1));
+        if ok {
+            out.passed += 1;
+        } else {
+            out.failed.push(what);
+        }
+        ok
+    };
+    let spec = ScoutSpec::from_level(level);
+    let single = (0..spec.rules.pool.len()).all(|e| spec.winners(e).len() == 1);
+    out.built = check(&mut out, level, "as built".into(), single);
+    if !out.built {
+        return out;
+    }
+    let d = PAIR_NUDGE;
+    for (x, y) in [(d, 0.0), (-d, 0.0), (0.0, d), (0.0, -d)] {
+        let mv = crate::field::v2(x, y);
+        let mut target = level.clone();
+        for g in &mut target.regions {
+            g.center = g.center + mv;
+        }
+        check(&mut out, &target, format!("target moved ({x}, {y})"), true);
+        let mut sources = level.clone();
+        if let Rules::Scout(r) = &mut sources.rules {
+            for s in &mut r.pool {
+                s.1 = s.1 + mv;
+            }
+        }
+        check(
+            &mut out,
+            &sources,
+            format!("sources moved ({x}, {y})"),
+            true,
+        );
+    }
+    for ((x, y), ok) in robustness(level) {
+        if ok {
+            out.passed += 1;
+        } else {
+            out.failed.push(format!("target moved ({x}, {y})"));
+        }
+        out.closeness += f64::from(u8::from(ok));
+    }
+    out
+}
+
 // ------------------------------------------------------------------ Experiment + Survey (`ScoutRules::dials`)
 /// A reader expects to feel a marked place if the visible scout trail passes within this share of the distance at which
 /// a push is first recorded.
